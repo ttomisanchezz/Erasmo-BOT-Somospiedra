@@ -54,6 +54,7 @@ const interruptor = require('./interruptor');
 const documentos = require('./documentos');
 const seguimiento = require('./seguimiento');
 const avisosCola = require('./avisos-cola');
+const herramientasErasmo = require('./herramientas-erasmo');
 // Tandas de chats sin contestar (#tanda) y reactivación de 2 mensajes (18/11/2026): src/tandas.js, src/reactivacion.js.
 const tandas = require('./tandas');
 const reactivacion = require('./reactivacion');
@@ -175,6 +176,20 @@ function esViejo(data) {
  * cambió y este envío no pasa por ella): lo manda `escalarEnSilencio`.
  */
 const AVISO_ESCALADO = 'Enseguida te respondemos.';
+const AVISO_ESCALADO_NOCHE = 'Te respondemos a primera hora.';
+
+/**
+ * Qué texto fijo recibe el cliente al escalar, según la hora de Argentina (Tomás, 19/11/2026), o null si no le
+ * sale nada: de 1 a 9 (`config.avisoEscalado`), nada; de 20 a 1, "Te respondemos a primera hora."; de día,
+ * "Enseguida te respondemos.". El chat escala igual y el grupo recibe el aviso igual: solo cambia el texto.
+ */
+function textoDelAvisoDeEscalado(ts = Date.now(), cfg = config.avisoEscalado) {
+  const h = avisosCola.horaArgentina(ts);
+  const { sinAvisoDesde, sinAvisoHasta, nocheDesde } = cfg;
+  if (sinAvisoDesde < sinAvisoHasta && h >= sinAvisoDesde && h < sinAvisoHasta) return null;
+  const noche = nocheDesde < 24 && (h >= nocheDesde || (sinAvisoDesde < nocheDesde && h < sinAvisoDesde));
+  return noche ? AVISO_ESCALADO_NOCHE : AVISO_ESCALADO;
+}
 
 /**
  * El aviso de un escalado al grupo interno (en Piedra no hay planilla de leads: el lead queda acá).
@@ -229,10 +244,12 @@ async function escalarEnSilencio({ chatId, nombre, motivo, ctx, calla = true, ta
   // solo si calla.
   const leLlega = evolution.leLlegaAlCliente(chatId);
   const pasaAEscalado = control.escalaEncima(ctx, calla);
-  const conAviso = calla === true && pasaAEscalado;
+  const texto = textoDelAvisoDeEscalado();
+  const conAviso = calla === true && pasaAEscalado && texto !== null;
+  if (calla === true && pasaAEscalado && texto === null) console.log(`[escalado] ${chatId}: es de madrugada, al cliente no le mando nada`);
 
   const r = await evolution.avisarGrupo(
-    avisoParaGrupo({ chatId, nombre, motivo, silencio: true, borrador: conAviso && !leLlega ? AVISO_ESCALADO : '' })
+    avisoParaGrupo({ chatId, nombre, motivo, silencio: true, borrador: conAviso && !leLlega ? texto : '' })
   );
   if (!r || r.bloqueado) return;
   state.actualizar(chatId, { ultimoAvisoSilencio: { motivo, ts: ahora } });
@@ -240,7 +257,7 @@ async function escalarEnSilencio({ chatId, nombre, motivo, ctx, calla = true, ta
 
   if (!leLlega || !pasaAEscalado) return;
   control.escalar(chatId, motivo, { calla });
-  if (conAviso) await avisarAlClienteDelEscalado(chatId, tanda);
+  if (conAviso) await avisarAlClienteDelEscalado(chatId, tanda, texto);
 }
 
 /**
@@ -274,7 +291,7 @@ function frenoDelAvisoDeEscalado(chatId) {
  * como una `entrega` de origen 'escalado'. Si Evolution falla, el chat ya quedó escalado y el grupo avisado:
  * se anota (la `entrega` con su error) y nada más. Devuelve si salió.
  */
-async function avisarAlClienteDelEscalado(chatId, tanda = null) {
+async function avisarAlClienteDelEscalado(chatId, tanda = null, texto = AVISO_ESCALADO) {
   try {
     let freno = frenoDelAvisoDeEscalado(chatId);
     if (!freno) {
@@ -283,23 +300,23 @@ async function avisarAlClienteDelEscalado(chatId, tanda = null) {
       freno = frenoDelAvisoDeEscalado(chatId);
     }
     if (freno) {
-      console.log(`[escalado] ${chatId}: ${freno}, no le mando "${AVISO_ESCALADO}"`);
+      console.log(`[escalado] ${chatId}: ${freno}, no le mando "${texto}"`);
       return false;
     }
-    const enviado = await enviarAlCliente(chatId, 'texto', AVISO_ESCALADO, () => evolution.enviarTexto(chatId, AVISO_ESCALADO, 0), null, {
+    const enviado = await enviarAlCliente(chatId, 'texto', texto, () => evolution.enviarTexto(chatId, texto, 0), null, {
       origen: 'escalado',
       tanda,
     });
     if (!autoria.llego(enviado)) {
-      console.log(`[escalado] ${chatId}: "${AVISO_ESCALADO}" no salió${enviado && enviado.motivo ? ` (${enviado.motivo})` : ''}`);
+      console.log(`[escalado] ${chatId}: "${texto}" no salió${enviado && enviado.motivo ? ` (${enviado.motivo})` : ''}`);
       return false;
     }
-    console.log(`[escalado] ${chatId}: le mandé "${AVISO_ESCALADO}"`);
+    console.log(`[escalado] ${chatId}: le mandé "${texto}"`);
     return true;
   } catch (e) {
     // Un #reset en el medio no es una falla: la tanda se descarta en atenderChat.
     if (e instanceof state.ChatReiniciado) throw e;
-    console.error(`[escalado] ${chatId}: no pude mandarle "${AVISO_ESCALADO}":`, e.message);
+    console.error(`[escalado] ${chatId}: no pude mandarle "${texto}":`, e.message);
     return false;
   }
 }
@@ -1331,6 +1348,11 @@ async function atenderTanda(chatId, nombre, cola, { cortarPorMensajeNuevo = true
       seguimiento.anotar(chatId, acc.seguimiento);
       console.log(`[seguimiento] ${chatId}: volver a contactar el ${acc.seguimiento.fecha}`);
     }
+    if (acc.recontacto && enviados) {
+      const ahoraR = Date.now();
+      state.actualizar(chatId, { recontacto: { pregunta: acc.recontacto.pregunta, desde: ahoraR, ts: ahoraR + herramientasErasmo.RECONTACTO_MIN * 60 * 1000, ultimoCliente: huellaUltimoCliente(chatId) } });
+      console.log(`[recontacto] ${chatId}: en ${herramientasErasmo.RECONTACTO_MIN} min le pregunto "${acc.recontacto.pregunta}"`);
+    }
     await siContestoSonnet();
 
     // Un escalado que además mandó algo (hoy no pasa: Sonnet escala sin mandar nada). Queda por si una
@@ -1486,7 +1508,7 @@ async function mandarChatDeTanda(item, tandaId) {
  * ritmo, y otra vez los candados justo antes de mandar. El texto lo escribió el código (reactivacion-textos.js). Si sale
  * queda en el historial y el chat con `atiendeSonnet: true`. Devuelve { salio, motivo }.
  */
-async function mandarReactivacion(chatId, texto, cand, { enFranja = () => true } = {}) {
+async function mandarReactivacion(chatId, texto, cand, { enFranja = () => true, origen = 'reactivacion' } = {}) {
   try {
     return await tandaEnCurso.run({ chatId, generacion: state.generacion(chatId) }, async () => {
       const antes = frenoDeChatMasivo(chatId) || (clienteEscribioDespues(chatId, cand.ultimaCuenta.ts) ? 'el cliente escribió' : null);
@@ -1496,7 +1518,7 @@ async function mandarReactivacion(chatId, texto, cand, { enFranja = () => true }
       state.comprobarVigente(chatId);
       const justo = frenoGeneralDeEnvio() || frenoDeChatMasivo(chatId) || (clienteEscribioDespues(chatId, cand.ultimaCuenta.ts) ? 'el cliente escribió' : null) || (enFranja() ? null : 'ya pasó la franja (lunes a sábado de 10 a 19)');
       if (justo) return { salio: false, motivo: justo };
-      const enviado = await enviarAlCliente(chatId, 'texto', texto, () => evolution.enviarTexto(chatId, texto, 0), null, { origen: 'reactivacion', tanda: null });
+      const enviado = await enviarAlCliente(chatId, 'texto', texto, () => evolution.enviarTexto(chatId, texto, 0), null, { origen, tanda: null });
       const salio = autoria.llego(enviado);
       if (!salio) {
         try {
@@ -1535,6 +1557,53 @@ function revisarReactivacion(ahora = Date.now()) {
 }
 
 setInterval(() => revisarReactivacion().catch((e) => console.error('[reactivacion] el barrido falló:', e.message)), 15 * 60 * 1000);
+
+/**
+ * Recontacto de 1 hora (Tomás, 19/11/2026): "lo charlo con mi mujer y te aviso" → Erasmo anota con `volver_a_preguntar`
+ * una pregunta ("Pudiste hablar con ella?") que sale una hora después, UNA vez, solo si el cliente no volvió a escribir.
+ * Va por el camino de la reactivación (`mandarReactivacion`: los candados de siempre antes y justo antes de mandar, queda en
+ * el historial). Solo de `config.recontacto` (9 a 21, hora de Argentina): si vence de noche,
+ * espera a la mañana. Con más de 24 h de vencido, se descarta. Cada intento lo borra, salga o no.
+ */
+const enFranjaDeRecontacto = (ts = Date.now()) => {
+  const h = avisosCola.horaArgentina(ts);
+  return h >= config.recontacto.horaDesde && h < config.recontacto.horaHasta;
+};
+/** Cuál es la última línea del cliente en el historial (para saber si volvió a escribir aunque sea en el mismo milisegundo). */
+function huellaUltimoCliente(chatId) {
+  const h = ((state.todos()[chatId] || {}).historial || []).filter((l) => l && l.quien === 'cliente');
+  const u = h[h.length - 1];
+  return u ? `${u.id || ''}|${u.ts}|${u.texto}` : '';
+}
+async function revisarRecontactos(ahora = Date.now()) {
+  const vencidos = Object.entries(state.todos()).filter(([id, s]) => id.endsWith('@s.whatsapp.net') && s && s.recontacto && Number(s.recontacto.ts) <= ahora);
+  for (const [chatId, s] of vencidos) {
+    const r = s.recontacto;
+    if (ahora - Number(r.ts) > 24 * 60 * 60 * 1000) {
+      state.actualizar(chatId, { recontacto: null });
+      console.log(`[recontacto] ${chatId}: venció hace más de 24 h, no le pregunto`);
+      continue;
+    }
+    if (!enFranjaDeRecontacto(ahora)) continue;
+    const general = frenoGeneralDeEnvio();
+    state.actualizar(chatId, { recontacto: null });
+    if (general) {
+      console.log(`[recontacto] ${chatId}: no le pregunto (${general})`);
+      continue;
+    }
+    if (clienteEscribioDespues(chatId, r.desde) || huellaUltimoCliente(chatId) !== r.ultimoCliente) {
+      console.log(`[recontacto] ${chatId}: el cliente ya volvió a escribir, no le pregunto`);
+      continue;
+    }
+    if (Number(s.ultimoHumano) > Number(r.desde)) {
+      console.log(`[recontacto] ${chatId}: escribió alguien de la cuenta, no le pregunto`);
+      continue;
+    }
+    const res = await mandarReactivacion(chatId, r.pregunta, { ultimaCuenta: { ts: r.desde } }, { enFranja: () => enFranjaDeRecontacto(), origen: 'recontacto' });
+    console.log(`[recontacto] ${chatId}: ${res.salio ? `le pregunté "${r.pregunta}"` : `no salió (${res.motivo})`}`);
+  }
+}
+setInterval(() => revisarRecontactos().catch((e) => console.error('[recontacto] el barrido falló:', e.message)), 60 * 1000);
 // Una tanda que quedó armándose o mandándose cuando el bot se reinició no sigue sola: queda 'interrumpida'.
 tandas.alArrancar();
 
@@ -2254,4 +2323,7 @@ module.exports = {
   avisarEstadoDanado,
   TECHO_TANDA,
   AVISO_ESCALADO,
+  AVISO_ESCALADO_NOCHE,
+  revisarRecontactos,
+  textoDelAvisoDeEscalado,
 };

@@ -32,7 +32,9 @@ const NO_ES_NOMBRE = new Set(
     // y en tercera persona, así que lo que desempata es la palabra que sigue.
     'algun alguno alguna algunos algunas otro otra otros otras uno cada mismo misma poco mucho ' +
     'tanto rato ratito toque momento minuto dia dias hora horas semana primero ultimo nuevo igual ' +
-    'tambien siempre solo queda quedan quedaria quedarian'
+    'tambien siempre solo queda quedan quedaria quedarian ' +
+    // "avisame apenas puedas hablar con ella" (Tomás, 19/11/2026): es el cliente el que habla con alguien.
+    'ella ellos ellas el usted ustedes'
   ).split(' ')
 );
 const RESPONDE = 'responde|contesta|escribe|llama|confirma|coordina|pasa|manda|habla|atiende|avisa|cotiza|explica|ayuda|contacta';

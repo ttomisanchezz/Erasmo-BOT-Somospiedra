@@ -154,6 +154,22 @@ module.exports = {
     horaHasta: parseInt(process.env.AVISOS_HORA_HASTA || '20', 10),
   },
 
+  // El mensaje fijo al cliente cuando Erasmo escala (Tomás, 19/11/2026), según la hora de Argentina:
+  // de ESCALADO_SIN_AVISO_DESDE a ESCALADO_SIN_AVISO_HASTA (1 a 9) no le sale nada; de ESCALADO_NOCHE_DESDE (20)
+  // hasta que empieza esa franja, "Te respondemos a primera hora."; el resto del día, "Enseguida te respondemos.".
+  avisoEscalado: {
+    sinAvisoDesde: parseInt(process.env.ESCALADO_SIN_AVISO_DESDE || '1', 10),
+    sinAvisoHasta: parseInt(process.env.ESCALADO_SIN_AVISO_HASTA || '9', 10),
+    nocheDesde: parseInt(process.env.ESCALADO_NOCHE_DESDE || '20', 10),
+  },
+
+  // El recontacto de 1 hora ("Pudiste hablar con ella?", Tomás 19/11/2026) sale solo de RECONTACTO_HORA_DESDE a
+  // RECONTACTO_HORA_HASTA (9 a 21, hora de Argentina); si vence de noche, sale a la mañana.
+  recontacto: {
+    horaDesde: parseInt(process.env.RECONTACTO_HORA_DESDE || '9', 10),
+    horaHasta: parseInt(process.env.RECONTACTO_HORA_HASTA || '21', 10),
+  },
+
   // PRECIOS DEL PANEL (Supabase): Erasmo entra con su propio usuario (rol `bot`, solo lectura de `productos` y
   // `plantas` de su negocio) y lee los precios de Somos Piedra. Sin estas cuatro variables no hay precios: todo
   // es FALTA DATO y Erasmo escala. Ver src/precios-panel.js. El caché en disco es la última copia buena.

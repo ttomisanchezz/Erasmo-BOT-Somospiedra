@@ -510,6 +510,124 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.deepStrictEqual(aClientes.map((m) => m.texto), ['hola!']);
   });
 
+  console.log('\nRecontacto de 1 hora: "Pudiste hablar con ella?" (Tomás, 19/11/2026)\n');
+
+  const recontacto = async (num) => {
+    sonnet.guion([sonnet.usar('volver_a_preguntar', { pregunta: 'Pudiste hablar con ella?' }), sonnet.usar('responder', { mensajes: ['Dale, avisame apenas puedas hablar con ella.'] })]);
+    await bot.procesar(mensaje(num, 'lo charlo con mi mujer y te aviso'));
+    const r = state.todos()[jid(num)].recontacto;
+    assert.ok(r && r.pregunta === 'Pudiste hablar con ella?', 'no quedó anotado el recontacto');
+    assert.ok(r.ts - r.desde === 60 * 60 * 1000, 'no es en una hora');
+    aClientes.length = 0;
+    return r;
+  };
+
+  await check('se anota y una hora después le pregunta, una sola vez, y queda en el historial', async () => {
+    const num = nuevo();
+    const r = await recontacto(num);
+    await bot.revisarRecontactos(r.ts - 1000);
+    assert.deepStrictEqual(aClientes, [], 'salió antes de la hora');
+    await bot.revisarRecontactos(r.ts + 1000);
+    assert.deepStrictEqual(aClientes.map((m) => m.texto), ['Pudiste hablar con ella?']);
+    const s = state.todos()[jid(num)];
+    assert.ok(!s.recontacto, 'no se borró');
+    assert.strictEqual(s.historial.at(-1).texto, 'Pudiste hablar con ella?');
+    aClientes.length = 0;
+    await bot.revisarRecontactos(r.ts + 120000);
+    assert.deepStrictEqual(aClientes, [], 'salió dos veces');
+  });
+
+  await check('si el cliente volvió a escribir, no le pregunta', async () => {
+    const num = nuevo();
+    const r = await recontacto(num);
+    sonnet.guion(sonnet.responde(['Genial!']));
+    await bot.procesar(mensaje(num, 'ya hablé, dale'));
+    aClientes.length = 0;
+    await bot.revisarRecontactos(r.ts + 1000);
+    assert.deepStrictEqual(aClientes, []);
+    assert.ok(!state.todos()[jid(num)].recontacto);
+  });
+
+  await check('si escribió alguien de la cuenta, no le pregunta', async () => {
+    const num = nuevo();
+    const r = await recontacto(num);
+    state.actualizar(jid(num), { ultimoHumano: r.desde + 5000 });
+    await bot.revisarRecontactos(r.ts + 1000);
+    assert.deepStrictEqual(aClientes, []);
+  });
+
+  await check('fuera de la franja espera; con más de 24 h de vencido, se descarta', async () => {
+    const num = nuevo();
+    const r = await recontacto(num);
+    const antes = config.recontacto;
+    config.recontacto = { horaDesde: 0, horaHasta: 0 };
+    try {
+      await bot.revisarRecontactos(r.ts + 1000);
+    } finally {
+      config.recontacto = antes;
+    }
+    assert.deepStrictEqual(aClientes, []);
+    assert.ok(state.todos()[jid(num)].recontacto, 'de noche se borró en vez de esperar');
+    await bot.revisarRecontactos(r.ts + 25 * 60 * 60 * 1000);
+    assert.deepStrictEqual(aClientes, []);
+    assert.ok(!state.todos()[jid(num)].recontacto);
+  });
+
+  await check('volver_a_preguntar: sin "?", con números o muy larga, error y no se anota', async () => {
+    const h = require('../src/herramientas-erasmo').HERRAMIENTAS.find((x) => x.definicion.name === 'volver_a_preguntar');
+    for (const pregunta of ['Pudiste hablar con ella', 'Te quedan $35.000?', 'x?', 'a'.repeat(130) + '?']) {
+      const t = { acciones: {} };
+      assert.ok((await h.correr({ pregunta }, t)).error, pregunta);
+      assert.ok(!t.acciones.recontacto);
+    }
+  });
+
+  console.log('\nEl texto del escalado según la hora (Tomás, 19/11/2026)\n');
+
+  await check('textoDelAvisoDeEscalado: de 1 a 9 nada; de 20 a 1 "a primera hora"; de día "Enseguida"', async () => {
+    const cfg = { sinAvisoDesde: 1, sinAvisoHasta: 9, nocheDesde: 20 };
+    // Hora de Argentina = UTC - 3.
+    const a = (h) => Date.UTC(2026, 10, 19, (h + 3) % 24, 30);
+    const esperado = {
+      0: 'Te respondemos a primera hora.', 1: null, 4: null, 8: null, 9: AVISO_ESCALADO, 13: AVISO_ESCALADO,
+      19: AVISO_ESCALADO, 20: 'Te respondemos a primera hora.', 23: 'Te respondemos a primera hora.',
+    };
+    for (const [h, t] of Object.entries(esperado)) {
+      assert.strictEqual(bot.textoDelAvisoDeEscalado(a(Number(h)), cfg), t, `a las ${h}:30`);
+    }
+    // Con las franjas apagadas (como en los tests), siempre "Enseguida".
+    assert.strictEqual(bot.textoDelAvisoDeEscalado(a(3), { sinAvisoDesde: 0, sinAvisoHasta: 0, nocheDesde: 24 }), AVISO_ESCALADO);
+  });
+
+  await check('de madrugada: el chat escala y el grupo recibe el aviso, pero al cliente no le sale nada', async () => {
+    const num = nuevo();
+    const antes = config.avisoEscalado;
+    config.avisoEscalado = { sinAvisoDesde: 0, sinAvisoHasta: 24, nocheDesde: 24 };
+    try {
+      sonnet.guion(sonnet.escala('pide envío a Plottier'));
+      await bot.procesar(mensaje(num, 'hacen envios a plottier?'));
+    } finally {
+      config.avisoEscalado = antes;
+    }
+    assert.deepStrictEqual(aClientes, [], 'de madrugada le salió algo al cliente');
+    assert.strictEqual(alGrupo.length, 1, 'el aviso al grupo no salió');
+    assert.ok(!/BORRADOR/.test(alGrupo[0]));
+    assert.strictEqual(state.todos()[jid(num)].escalado, true, 'el chat no quedó escalado');
+  });
+
+  await check('de noche: al cliente le sale "Te respondemos a primera hora."', async () => {
+    const num = nuevo();
+    const antes = config.avisoEscalado;
+    config.avisoEscalado = { sinAvisoDesde: 0, sinAvisoHasta: 0, nocheDesde: 0 };
+    try {
+      sonnet.guion(sonnet.escala('pide envío a Plottier'));
+      await bot.procesar(mensaje(num, 'hacen envios a plottier?'));
+    } finally {
+      config.avisoEscalado = antes;
+    }
+    assert.deepStrictEqual(aClientes.map((m) => m.texto), ['Te respondemos a primera hora.']);
+  });
+
   console.log('\n/salud\n');
 
   await check('/salud: Piedra, la instancia, el modo del cerebro y el hash de las reglas, sin campos de iPhone', async () => {

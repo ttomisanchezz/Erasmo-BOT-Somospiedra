@@ -421,6 +421,39 @@ const AGENDAR_SEGUIMIENTO = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// volver_a_preguntar (Tomás, 19/11/2026): "lo charlo con mi mujer y te aviso" → en 1 hora, "Pudiste hablar con ella?"
+// ---------------------------------------------------------------------------
+
+/** Cuánto después sale la pregunta (en minutos). */
+const RECONTACTO_MIN = 60;
+
+const VOLVER_A_PREGUNTAR = {
+  definicion: {
+    name: 'volver_a_preguntar',
+    description:
+      'Cuando el cliente dice que lo va a hablar o consultar con otra persona y que avisa ("lo charlo con mi mujer y te aviso", ' +
+      '"le pregunto a mi marido", "lo veo con el arquitecto"), anotá UNA pregunta corta que le sale al cliente una hora después, ' +
+      'solo si no volvió a escribir (por ejemplo "Pudiste hablar con ella?"). Si la hora cae de noche, sale a la mañana. ' +
+      'NO la uses si dice que lo piensa él solo, si dio una fecha (eso es agendar_seguimiento) ni si se despidió sin interés. ' +
+      'No le digas al cliente que le vas a escribir.',
+    input_schema: objeto(
+      {
+        pregunta: { type: 'string', description: 'La pregunta, corta y en voseo, sin montos ni números ("Pudiste hablar con ella?").' },
+      },
+      ['pregunta']
+    ),
+  },
+  async correr(input, turno) {
+    const pregunta = String((input && input.pregunta) || '').replace(/\s+/g, ' ').trim();
+    if (pregunta.length < 8 || pregunta.length > 120) return { error: 'La pregunta tiene que ser corta (de 8 a 120 caracteres).' };
+    if (!/\?$/.test(pregunta)) return { error: 'Tiene que ser una pregunta (terminar con "?").' };
+    if (/[0-9$]/.test(pregunta)) return { error: 'Sin números ni montos: solo la pregunta.' };
+    turno.acciones.recontacto = { pregunta };
+    return { ok: true, aviso: 'Anotado. No le digas al cliente que le vas a escribir: cerrá con "Dale, avisame apenas puedas hablar con ella" o parecido.' };
+  },
+};
+
 /** Las herramientas de datos, en el orden en que van a la API. */
 
 // ---------------------------------------------------------------------------
@@ -493,7 +526,7 @@ const COTIZAR_ENVIO = {
   },
 };
 
-const HERRAMIENTAS = [BUSCAR_PRODUCTOS, COTIZAR, COTIZAR_ENVIO, MANDAR_CATALOGO, AGENDAR_SEGUIMIENTO];
+const HERRAMIENTAS = [BUSCAR_PRODUCTOS, COTIZAR, COTIZAR_ENVIO, MANDAR_CATALOGO, AGENDAR_SEGUIMIENTO, VOLVER_A_PREGUNTAR];
 
 module.exports = {
   HERRAMIENTAS,
@@ -504,5 +537,6 @@ module.exports = {
   M2_MAXIMO,
   CATALOGO_HORAS,
   SEGUIMIENTO_MAX_DIAS,
+  RECONTACTO_MIN,
   zonaDeEnvio,
 };

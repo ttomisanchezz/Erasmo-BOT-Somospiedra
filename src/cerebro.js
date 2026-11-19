@@ -350,7 +350,7 @@ function sinMarcasDeIA(texto) {
  */
 const LO_INTERNO = new RegExp(
   [
-    '\\b(?:buscar_productos|mandar_catalogo|agendar_seguimiento|simular_piedra|presupuesto_pdf|cotizar_\\w+|tool_use|tool_result)\\b',
+    '\\b(?:buscar_productos|mandar_catalogo|agendar_seguimiento|volver_a_preguntar|simular_piedra|presupuesto_pdf|cotizar_\\w+|tool_use|tool_result)\\b',
     '\\bcotizar\\(',
     '\\b(?:el sistema|la planilla|el historial|la herramienta|persona de la cuenta|grupo interno)\\b',
     '\\b(?:escalo|escalar|escale|escalado)\\b',

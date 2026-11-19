@@ -40,6 +40,12 @@ function preparar(entorno = {}) {
     // cache en la carpeta temporal: un test nunca toca data/precios/ ni sale a Supabase.
     AVISOS_HORA_DESDE: '0',
     AVISOS_HORA_HASTA: '24',
+    // El texto del escalado no depende de la hora en los tests: siempre "Enseguida te respondemos.".
+    ESCALADO_SIN_AVISO_DESDE: '0',
+    ESCALADO_SIN_AVISO_HASTA: '0',
+    ESCALADO_NOCHE_DESDE: '24',
+    RECONTACTO_HORA_DESDE: '0',
+    RECONTACTO_HORA_HASTA: '24',
     SUPABASE_URL: '',
     SUPABASE_ANON_KEY: '',
     ERASMO_EMAIL: '',
