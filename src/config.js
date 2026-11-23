@@ -234,6 +234,11 @@ module.exports = {
   silencio: {
     maxHoras: parseFloat(process.env.SILENCIO_MAX_HORAS || '72') || 72,
     maxPorBarrido: parseInt(process.env.SILENCIO_MAX_POR_BARRIDO || '3', 10) || 3,
+    // Reactivación (Tomás, 23/11/2026): si una persona de la cuenta escribió y el cliente quedó esperando, a los
+    // SILENCIO_REACTIVAR_MIN (20) del mensaje del CLIENTE sin contestar Sonnet contesta lo que quedó, sin esperar los
+    // SILENCIO_TRAS_HUMANO_MIN desde la persona. Excepción: si la persona prometió algo ("ya te paso la cotización")
+    // se espera el silencio entero, para no pisarle el presupuesto.
+    reactivarMin: parseInt(process.env.SILENCIO_REACTIVAR_MIN || '20', 10) || 20,
   },
 
   // Mensajes más viejos que esto se descartan sin mirarlos. Es la defensa

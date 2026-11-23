@@ -52,6 +52,7 @@ function preparar(entorno = {}) {
     ERASMO_PASSWORD: '',
     PRECIOS_CACHE_PATH: path.join(TMP, 'precios', 'panel-cache.json'),
     SILENCIO_TRAS_HUMANO_MIN: '45',
+    SILENCIO_REACTIVAR_MIN: '20',
     IGNORAR_ANTERIORES_SEG: '120',
     DATOS_VIEJOS_HORAS: '72',
     ESCALADO_RECORDATORIO_MIN: '30',

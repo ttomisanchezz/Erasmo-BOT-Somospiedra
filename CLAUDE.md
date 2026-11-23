@@ -90,6 +90,35 @@ ese día no le llegaba nada). Lo manda el código, no Sonnet: `escalarEnSilencio
   mutaciones), `piedra-sonnet`, `piedra-tandas`, `excluidos` (freno c2), `erasmo-tester` (de noche), `pruebas` y
   los casos de `test/evaluar.js`.
 
+## Escalado y reactivación: relectura, cierres y 20 minutos (23/11/2026, Tomás)
+
+Salió de revisar cómo contestó Erasmo del 18 al 20/11 (registro de aprendizaje): el "Enseguida te respondemos." salía al final
+de las charlas (tras un "gracias" o "genial") y con una persona ya atendiendo (22 de 81), y 96 mensajes de clientes esperaron más
+de 20 minutos con una persona de por medio. Test: `test/piedra-relectura.test.js`.
+
+- **El aviso fijo relee el chat** (`frenoPorRelectura`, `index.js`): justo antes del "escribiendo…" lee de Evolution los últimos
+  mensajes (pide 30, mira los 10 últimos como mínimo; `lectura-larga.leerLargo`, no escribe el estado). **No sale** si: una persona
+  de la cuenta escribió en esos mensajes (aunque el estado no se haya enterado), lo último del cliente es un cierre (`esCierre`, con
+  o sin cita), el aviso ya está en esos mensajes (no se repite la promesa) o no se pudo releer (sin poder verificar, no se le
+  escribe). El 🔕 al grupo sale igual y el chat queda escalado igual: solo cambia lo que recibe el cliente.
+- **Un cierre del cliente no escala** (`atenderChat`): si TODAS las líneas de la tanda son un acuse ("Gracias!", "Genial", "ok") y
+  Sonnet escala o no tiene nada nuevo para decir (`ya se lo dije`), no hay escalado, ni aviso al grupo, ni aviso al cliente, y el
+  chat no queda callado 24 h: se anota `silencio` con motivo `cierre`. No aplica si Sonnet falló, si fue un audio sin entender ni
+  si hay un pedido del catálogo.
+- **Reactivación a los 20 minutos** (`lineasSinContestar` / `revisarSilencios`): si escribió una persona y el cliente quedó
+  esperando (lo último del chat es del cliente y no es solo un acuse), a los `SILENCIO_REACTIVAR_MIN` (20) del mensaje del
+  CLIENTE sin contestar el barrido lo toma y Sonnet contesta o escala, sin esperar los 45 de la persona. Reactivar = un `#sigue`
+  automático: se pone `ultimoHumano: 0` (si la persona vuelve a escribir, vuelve a callar al bot). **Excepción:** si la persona
+  prometió algo en esos minutos ("ya te paso la cotización", "dame un segundito", "esperame", "lo consulto"; `laPersonaPrometio`)
+  se espera el silencio entero (45 min desde su mensaje) para no pisarle el presupuesto. `SILENCIO_TRAS_HUMANO_MIN` (45) sigue
+  siendo cuánto calla el bot cuando escribe una persona; solo cambia cuándo se retoma lo que el cliente dejó esperando.
+- **Despedida de Fran** (`cerebro-reglas.md`): "Si tenés un mejor presupuesto, pasámelo…" ya no sale con cualquier "gracias" (salió
+  36 veces, también a quien dijo "prefiero ir yo" o "ya los tengo agendados"): solo cuando el cliente cierra la charla sin comprar.
+  Con un "gracias" en carrera, solo "No hay por qué! Cualquier cosita quedamos atentos.". Un acuse después de la despedida: Sonnet
+  escala con el motivo "cierre de la charla" y el código no manda ni avisa nada.
+- Para verlo en vivo: `npm run pruebas`; en el registro, `silencio` con motivo `cierre` y, en el log del bot, `[escalado] …: no le
+  mando "Enseguida te respondemos."` con el motivo del freno.
+
 ## El cerebro (`src/cerebro.js` + `src/cerebro-reglas.md`)
 
 - Sonnet termina siempre con `responder` (1 a 4 mensajes) o `escalar` (motivo para el grupo). Lo que no

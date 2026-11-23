@@ -62,6 +62,7 @@ const lectura = require('./lectura-larga');
 const { motivoQueNoCuenta } = require('./chats-elegibles');
 // Acuses y agradecimientos: el barrido del silencio y #sigue no contestan solo eso.
 const { esCierre } = require('./cierre');
+const promesasTexto = require('./promesas');
 
 /**
  * Carga el estado. Si el archivo existe y no se puede leer (EBUSY, EPERM, EACCES; state.js ya reintentó
@@ -260,6 +261,43 @@ async function escalarEnSilencio({ chatId, nombre, motivo, ctx, calla = true, ta
   if (conAviso) await avisarAlClienteDelEscalado(chatId, tanda, texto);
 }
 
+/** ¿La línea (con o sin cita) es solo un acuse o un agradecimiento? */
+const lineaEsCierre = (l) => esCierre(sinCita(String((l && l.texto) || '')));
+
+/** Cuántos mensajes del chat se releen en Evolution antes de mandar el aviso fijo del escalado (Tomás, 23/11/2026). */
+const RELEER_ANTES_DEL_AVISO = 10;
+/** Cuántos se piden: más que el mínimo, para que sobren aunque haya mensajes que no son parte de la charla. */
+const PEDIR_ANTES_DEL_AVISO = 30;
+
+/**
+ * Releer el chat justo antes de mandar "Enseguida te respondemos." (Tomás, 23/11/2026, tras ver que salía al final de
+ * las charlas y con una persona ya atendiendo): lee los últimos mensajes de Evolution (mínimo RELEER_ANTES_DEL_AVISO,
+ * sin escribir el estado) y devuelve por qué NO sale, o null si sale:
+ *  - una persona de la cuenta escribió en esos mensajes (el estado puede no haberse enterado: escribió desde el
+ *    celular): ya hay alguien, y el aviso sería una promesa que ya está cumpliéndose;
+ *  - lo último del cliente es un cierre ("gracias", "genial", "ok"): la charla terminó, no hay nada que prometer;
+ *  - el aviso ya está en esos mensajes: no se repite la promesa;
+ *  - no se pudo releer el chat: sin poder verificarlo, no se le escribe (como en las tandas).
+ * El aviso al grupo no depende de esto: ya salió.
+ */
+async function frenoPorRelectura(chatId) {
+  let leido;
+  try {
+    leido = await lectura.leerLargo(chatId, { cuantos: PEDIR_ANTES_DEL_AVISO });
+  } catch (e) {
+    return `no pude releer el chat (${e.message})`;
+  }
+  if (!leido.evolution) return `no pude releer el chat en Evolution (${leido.error})`;
+  const ultimas = leido.lineas.slice(-Math.max(RELEER_ANTES_DEL_AVISO, 1));
+  if (ultimas.some((l) => l.humano === true)) return 'una persona de la cuenta ya escribió en los últimos mensajes';
+  const fijos = new Set([AVISO_ESCALADO, AVISO_ESCALADO_NOCHE]);
+  if (ultimas.some((l) => l.quien !== 'cliente' && fijos.has(String(l.texto || '').trim()))) return 'el aviso ya está en los últimos mensajes';
+  const finales = [];
+  for (let i = ultimas.length - 1; i >= 0 && ultimas[i].quien === 'cliente'; i--) finales.unshift(ultimas[i]);
+  if (finales.length && finales.every(lineaEsCierre)) return 'lo último del cliente es un cierre';
+  return null;
+}
+
 /**
  * Por qué no sale el mensaje fijo del escalado, o null si sale: apagaron el bot (#apagar), excluyeron el chat,
  * lo pausaron, escribió una persona de la cuenta o el chat ya no está escalado y callado (un #sigue, o alguien
@@ -294,6 +332,8 @@ function frenoDelAvisoDeEscalado(chatId) {
 async function avisarAlClienteDelEscalado(chatId, tanda = null, texto = AVISO_ESCALADO) {
   try {
     let freno = frenoDelAvisoDeEscalado(chatId);
+    // Releer el chat (mínimo 10 mensajes en Evolution) antes de que el cliente vea "escribiendo…".
+    if (!freno) freno = await frenoPorRelectura(chatId);
     if (!freno) {
       await evolution.mostrarEscribiendo(chatId, config.ritmo.entreMensajesMs);
       await dormir(config.ritmo.entreMensajesMs);
@@ -1269,6 +1309,13 @@ async function atenderTanda(chatId, nombre, cola, { cortarPorMensajeNuevo = true
     // `escalado`: si el chat ya se había escalado por otra cosa, igual sale. Al cliente, a lo sumo, el mensaje
     // fijo del código ("Enseguida te respondemos."), una vez por escalado (escalarEnSilencio).
     if (resultado.escalar && !mensajes.length) {
+      // El cliente solo cerró la charla ("Gracias!", "Genial") y Sonnet no tiene nada para agregar: no es algo que
+      // necesite a una persona. Ni aviso al grupo, ni "Enseguida te respondemos.", ni el chat callado 24 h (Tomás, 23/11/2026).
+      if (!resultado.sonnetFallo && !audioFallido && !pedidos.length && conTexto.length && conTexto.every(lineaEsCierre)) {
+        console.log(`[cierre] ${chatId}: el cliente cerró la charla y no hay nada para agregar: no escalo ni aviso`);
+        sinRespuesta('cierre');
+        return;
+      }
       await escalarEnSilencio({ chatId, nombre, motivo: resultado.motivo, ctx, calla: resultado.callar !== false, tanda: idTanda });
       sinRespuesta(resultado.sonnetFallo ? 'sonnet-no-pudo' : String(resultado.motivo || '').includes('ya se lo dije') ? 'repetido' : 'escalo');
       return;
@@ -1864,7 +1911,7 @@ app.get('/salud', async (_req, res) => {
 /** Para /salud: con qué config corre el barrido del silencio, sin leer el .env. */
 function configParaSalud() {
   return {
-    silencio: { minutosTrasPersona: config.silencioTrasHumanoMin, maxHoras: config.silencio.maxHoras, maxPorBarrido: config.silencio.maxPorBarrido },
+    silencio: { minutosTrasPersona: config.silencioTrasHumanoMin, reactivarMin: config.silencio.reactivarMin, maxHoras: config.silencio.maxHoras, maxPorBarrido: config.silencio.maxPorBarrido },
   };
 }
 
@@ -1936,6 +1983,20 @@ function porQueNoSeContesta(chatId) {
 }
 
 /**
+ * ¿La última línea de la persona promete algo que todavía no cumplió? ("ya te paso la cotización", "dame un
+ * segundito", "esperame", "lo consulto"): mientras tanto Erasmo no le pisa el presupuesto. Mira las líneas de la
+ * persona de los 3 minutos anteriores a la última también (suele escribir en varias líneas seguidas).
+ */
+const RE_PROMESA_DE_LA_PERSONA =
+  /\b(ya te (paso|mando|envio|digo|cotizo|armo|preparo|confirmo|aviso)|ahora te (paso|mando|envio|armo|cotizo|digo|confirmo)|dame (un|unos|unas) ?(segund|moment|minut|rat)|(un|unos) (segundit|momentit|minutit|ratit)|esperame|esperanos|aguardame|en un (rato|ratito|momento|minuto)|te (armo|preparo|cotizo|averiguo|confirmo) |lo (consulto|averiguo|reviso|chequeo) |dejame (ver|consultar|averiguar|chequear|fijar|revisar))/;
+function laPersonaPrometio(s) {
+  const ultimo = Number(s.ultimoHumano) || 0;
+  return (s.lineasPersona || [])
+    .filter((l) => l && Number(l.ts) >= ultimo - 3 * 60 * 1000)
+    .some((l) => RE_PROMESA_DE_LA_PERSONA.test(promesasTexto.sinTildes(String(l.texto || '')).toLowerCase()));
+}
+
+/**
  * Cuando vence el silencio de una persona: si un cliente escribe dentro de los SILENCIO_TRAS_HUMANO_MIN en
  * que habló una persona, su línea entra al historial pero no a una tanda; cuando el silencio vence, nadie le
  * contestaba. Devuelve las líneas del cliente que esperan, o null. Le toca a un chat si tiene
@@ -1947,16 +2008,22 @@ function lineasSinContestar(chatId, s, ahora) {
   if (!s || !(Number(s.ultimoHumano) > 0)) return null;
   if (porQueNoSeContesta(chatId)) return null;
   const silencio = config.silencioTrasHumanoMin * 60 * 1000;
-  if (ahora - s.ultimoHumano < silencio) return null;
+  // Reactivación (Tomás, 23/11/2026): el cliente que quedó esperando se retoma a los SILENCIO_REACTIVAR_MIN del
+  // SU mensaje (no a los 45 de la persona). Si la persona prometió algo ("ya te paso la cotización"), se espera el
+  // silencio entero desde su mensaje: ahí está armando el presupuesto.
+  const reactivar = Math.min(config.silencio.reactivarMin, config.silencioTrasHumanoMin) * 60 * 1000;
+  if (ahora - s.ultimoHumano < silencio && laPersonaPrometio(s)) return null;
+  if (ahora - s.ultimoHumano < reactivar) return null;
   if (s.pausado || s.escalado || control.callado(s)) return null;
   const delCliente = ultimasDelCliente(s.historial || []).filter((l) => !esFotoDelCliente(l) && Number(l.ts) > s.ultimoHumano);
   if (!delCliente.length || delCliente[0].ts >= s.ultimoHumano + silencio) return null;
+  if (ahora - Number(delCliente[0].ts) < reactivar) return null;
   const ultima = delCliente[delCliente.length - 1];
   if (ahora - ultima.ts > config.silencio.maxHoras * 60 * 60 * 1000) return null;
   if (Number(s.silencioAtendido) >= ultima.ts) return null;
   const conTexto = delCliente.filter(conTextoDeVerdad);
   // Solo acuses o agradecimientos: la charla la cerró la persona.
-  if (!conTexto.length || conTexto.every((l) => esCierre(l.texto))) return null;
+  if (!conTexto.length || conTexto.every(lineaEsCierre)) return null;
   return conTexto;
 }
 
@@ -1987,6 +2054,9 @@ async function revisarSilencios({ ahora = Date.now() } = {}) {
     if (tomados.length >= config.silencio.maxPorBarrido) break;
     const lineas = lineasSinContestar(chatId, s, ahora);
     if (!lineas) continue;
+    // Reactivar es lo mismo que un #sigue: la persona deja de contar como "atendiendo" (si no, el silencio de la
+    // persona frenaría la respuesta antes de que pasen sus 45 minutos); si vuelve a escribir, vuelve a callar al bot.
+    state.actualizar(chatId, { ultimoHumano: 0 });
     encolarSinContestar(chatId, lineas, 'silencio');
     console.log(`[silencio] ${chatId}: venció el silencio de la persona y nadie le contestó ${lineas.length} línea(s): lo atiende Sonnet`);
     tomados.push({ chatId, nombre: s.nombre || '' });
