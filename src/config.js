@@ -75,6 +75,8 @@ module.exports = {
   // no escribe nunca, ni al salir. Para las herramientas que solo miran el
   // estado real (`npm run resumen`, `npm run destino`) mientras el bot corre.
   estadoSoloLectura: /^(1|true|si)$/i.test(process.env.ESTADO_SOLO_LECTURA || ''),
+  // Si el guardado diferido del estado choca con un EPERM/EBUSY (27/11/2026), a los cuántos ms vuelve a probar.
+  estadoReintentoGuardadoMs: enteroPositivo(process.env.ESTADO_REINTENTO_GUARDADO_MS, 5000),
   aprendizajePath: process.env.APRENDIZAJE_PATH || '',
 
   evolution: {
@@ -239,8 +241,7 @@ module.exports = {
   // Única carpeta que enviarGenerado acepta para archivos propios del bot; data/ no se versiona.
   generadosDir: process.env.GENERADOS_DIR || path.join(__dirname, '..', 'data', 'generados'),
 
-  // La franja de horario de SEGUIMIENTO_HORA_DESDE a _HASTA: el guardián mira si llegan mensajes en
-  // ella, y HASTA cierra los recordatorios manuales y el del escalado. El seguimiento automático de
+  // La franja de horario de SEGUIMIENTO_HORA_DESDE a _HASTA: HASTA cierra los recordatorios manuales y el del escalado. El seguimiento automático de
   // iPhone se fue con la poda (los nombres quedaron para no cambiar el .env).
   seguimiento: {
     horaDesde: parseInt(process.env.SEGUIMIENTO_HORA_DESDE || '9', 10),
@@ -340,7 +341,13 @@ module.exports = {
     // franja cerrando a las 22) habría avisado a las 9:45 de la mañana siguiente. Si
     // en una tarde tranquila avisa de más, se sube; para enterarse antes, se baja. Se
     // cambian en el .env.
-    sinMensajesMin: parseInt(process.env.GUARDIAN_SIN_MENSAJES_MIN || '45', 10) || 45,
+    sinMensajesMin: parseInt(process.env.GUARDIAN_SIN_MENSAJES_MIN || '30', 10) || 30,
+    // 27/11/2026 (Tomás): el webhook se cortó de 07:13 a 08:35 y no avisó nadie, porque el guardián
+    // miraba la franja del seguimiento (9 a 22) y contaba el silencio desde las 9. Ahora tiene su
+    // propia franja, de 7 a 23 (hora de la PC), y avisa a los 30 minutos (antes 45). La del
+    // seguimiento quedó solo para los recordatorios.
+    horaDesde: enteroEntre(process.env.GUARDIAN_HORA_DESDE, 0, 23, 7),
+    horaHasta: enteroEntre(process.env.GUARDIAN_HORA_HASTA, 1, 24, 23),
   },
 
   // MODO ESCUCHA: el bot lee todo y aprende, pero NO manda un solo mensaje.

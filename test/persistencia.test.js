@@ -196,6 +196,96 @@ const CARGAR_Y_SALIR_SOLO = `const s = require(${JSON.stringify(STATE_JS)}); s.t
     assert.ok(!fs.existsSync(state.ARCHIVO + '.tmp'), 'quedó estado.json.tmp suelto');
   });
 
+  // 27/11/2026: 7 EPERM al renombrar estado.json en vivo. Cada uno frenaba el bot hasta 1,5 s
+  // (reintentos con espera bloqueante) y el archivo, con sangrías, pesaba 8,8 MB.
+  await check('el archivo se escribe compacto, sin sangrías', async () => {
+    state.actualizar('5490000000003@s.whatsapp.net', { zona: 'oeste' });
+    state.guardarAhora();
+    assert.ok(!leer(state.ARCHIVO).includes('\n'), 'el estado se sigue escribiendo con sangrías');
+    assert.strictEqual(JSON.parse(leer(state.ARCHIVO))['5490000000003@s.whatsapp.net'].zona, 'oeste');
+  });
+
+  await check('el guardado diferido con EPERM no frena el bot: un solo intento y reintenta solo al rato', async () => {
+    const config = require('../src/config');
+    const antesMs = config.estadoReintentoGuardadoMs;
+    config.estadoReintentoGuardadoMs = 300;
+    let intentos = 0;
+    let trabado = true;
+    const original = fs.renameSync;
+    fs.renameSync = (a, b) => {
+      if (path.basename(b) === 'estado.json') intentos++;
+      if (trabado) {
+        const e = new Error('EPERM: operation not permitted');
+        e.code = 'EPERM';
+        throw e;
+      }
+      return original(a, b);
+    };
+    try {
+      state.actualizar('5490000000003@s.whatsapp.net', { zona: 'norte' });
+      await dormir(1150);
+      assert.strictEqual(intentos, 1, 'el guardado diferido reintentó en el momento (frena el bot): ' + intentos);
+      assert.ok(state.estadoDelGuardado().sinGuardarDesde > 0, 'no anotó desde cuándo no guarda');
+      assert.ok(!fs.existsSync(state.ARCHIVO + '.tmp'), 'quedó estado.json.tmp suelto');
+      trabado = false;
+      await dormir(450);
+      assert.ok(intentos >= 2, 'no volvió a intentar solo');
+      assert.strictEqual(JSON.parse(leer(state.ARCHIVO))['5490000000003@s.whatsapp.net'].zona, 'norte');
+      assert.strictEqual(state.estadoDelGuardado().sinGuardarDesde, 0);
+    } finally {
+      fs.renameSync = original;
+      config.estadoReintentoGuardadoMs = antesMs;
+    }
+  });
+
+  await check('más de 2 minutos sin poder guardar: un aviso para el grupo, uno solo, y uno cuando vuelve', async () => {
+    const original = fs.renameSync;
+    fs.renameSync = () => {
+      const e = new Error('EPERM: operation not permitted');
+      e.code = 'EPERM';
+      throw e;
+    };
+    let desde;
+    try {
+      state.actualizar('5490000000003@s.whatsapp.net', { zona: 'sur' });
+      state.guardarAhora();
+      desde = state.estadoDelGuardado().sinGuardarDesde;
+      assert.ok(desde > 0);
+      assert.strictEqual(state.avisoDelGuardado(desde + 60 * 1000), null, 'avisó antes de los 2 minutos');
+      const antes = alGrupo.length;
+      await bot.revisarGuardadoEstado(desde + 3 * 60 * 1000);
+      const aviso = alGrupo.slice(antes).join(' | ');
+      assert.strictEqual(alGrupo.length, antes + 1, 'index.js no mandó el aviso al grupo');
+      assert.ok(/no puedo guardar/i.test(aviso) && /EPERM/.test(aviso), 'aviso: ' + aviso);
+      assert.strictEqual(state.avisoDelGuardado(desde + 4 * 60 * 1000), null, 'repitió el aviso');
+    } finally {
+      fs.renameSync = original;
+    }
+    state.guardarAhora();
+    const vuelta = state.avisoDelGuardado(desde + 5 * 60 * 1000);
+    assert.ok(vuelta && /volví a guardar/i.test(vuelta), 'vuelta: ' + vuelta);
+    assert.strictEqual(state.avisoDelGuardado(desde + 6 * 60 * 1000), null);
+  });
+
+  await check('un corte corto (menos de 2 minutos) que se arregla solo no avisa nada', async () => {
+    const original = fs.renameSync;
+    fs.renameSync = () => {
+      const e = new Error('EBUSY: resource busy or locked');
+      e.code = 'EBUSY';
+      throw e;
+    };
+    let desde;
+    try {
+      state.actualizar('5490000000003@s.whatsapp.net', { zona: 'este' });
+      state.guardarAhora();
+      desde = state.estadoDelGuardado().sinGuardarDesde;
+    } finally {
+      fs.renameSync = original;
+    }
+    state.guardarAhora();
+    assert.strictEqual(state.avisoDelGuardado(desde + 30 * 1000), null);
+  });
+
   await check('el guardado diferido (un segundo de gracia) también es atómico', async () => {
     const renombres = [];
     const original = fs.renameSync;

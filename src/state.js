@@ -238,22 +238,25 @@ function estadoDanado() {
 const REINTENTOS_RENAME = 5;
 const ESPERA_RENAME_MS = 100;
 
+const esPasajero = (e) => Boolean(e) && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES');
+
 /** Espera bloqueante: la escritura es sincrónica y también corre al salir. */
 function dormirSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function escribir() {
+// 27/11/2026: compacto (sin sangrías). Con `null, 2` pesaba 8,8 MB y se reescribía entero cada
+// segundo con cambios; compacto, ~22 % menos que escribir (y menos rato con el archivo abierto).
+function escribir(reintentos = REINTENTOS_RENAME) {
   const tmp = ARCHIVO + '.tmp';
   fs.mkdirSync(path.dirname(ARCHIVO), { recursive: true });
-  fs.writeFileSync(tmp, JSON.stringify(memoria, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(memoria));
   for (let i = 0; ; i++) {
     try {
       fs.renameSync(tmp, ARCHIVO);
       return;
     } catch (e) {
-      const pasajero = e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES';
-      if (!pasajero || i >= REINTENTOS_RENAME) {
+      if (!esPasajero(e) || i >= reintentos) {
         try {
           fs.unlinkSync(tmp);
         } catch {
@@ -325,22 +328,63 @@ function ultimoRespaldo() {
   }
 }
 
-/** Escribe ya mismo, sin esperar el segundo de gracia. Solo si hay cambios, y nunca en solo lectura. */
-function guardarAhora() {
+// Si no se puede guardar (27/11/2026): desde cuándo, cuántas veces seguidas y el último error. Para
+// /salud y para el aviso al grupo (`avisoDelGuardado`, que index.js mira cada minuto).
+let sinGuardarDesde = 0;
+let fallosSeguidos = 0;
+let ultimoErrorGuardado = '';
+let avisoGuardadoHecho = false; // ya salió el ⚠️ de este corte
+let vueltaPorAvisar = false; // el corte se avisó y ya se volvió a guardar: falta el ✅
+const AVISO_GUARDADO_MS = 2 * 60 * 1000;
+
+function reintentoDiferidoMs() {
+  const n = Number(config.estadoReintentoGuardadoMs);
+  return Number.isFinite(n) && n > 0 ? n : 5000;
+}
+
+/**
+ * Escribe ya mismo, sin esperar el segundo de gracia. Solo si hay cambios, y nunca en solo lectura.
+ * `bloqueante` (por defecto): si el rename da EPERM/EBUSY/EACCES, reintenta en el momento con espera
+ * (hasta 1,5 s): es lo que corre al salir y en `guardarYa`. El guardado diferido (`guardar`) va sin
+ * bloquear (27/11/2026): un solo intento y, si falla por un bloqueo pasajero, vuelve a probar a los
+ * `ESTADO_REINTENTO_GUARDADO_MS` (5 s) sin frenar al bot.
+ */
+function guardarAhora({ bloqueante = true } = {}) {
   if (guardadoPendiente) {
     clearTimeout(guardadoPendiente);
     guardadoPendiente = null;
   }
   if (SOLO_LECTURA || !sucio) return;
   try {
-    escribir();
+    escribir(bloqueante ? REINTENTOS_RENAME : 0);
     sucio = false;
+    if (sinGuardarDesde && avisoGuardadoHecho) vueltaPorAvisar = true;
+    sinGuardarDesde = 0;
+    fallosSeguidos = 0;
+    avisoGuardadoHecho = false;
     respaldoPorHora();
   } catch (e) {
-    console.error(
-      `[state] no pude guardar el estado (${e.code || e.name}): ${e.message}. ` +
-        'Los datos siguen en memoria y se reintenta en el próximo guardado.'
-    );
+    if (!sinGuardarDesde) sinGuardarDesde = Date.now();
+    fallosSeguidos++;
+    ultimoErrorGuardado = e.code || e.name || 'error';
+    const reintenta = !bloqueante && esPasajero(e);
+    // Con el reintento cada 5 s, un bloqueo largo llenaría la consola: el primero y uno por minuto.
+    if (fallosSeguidos === 1 || !reintenta || fallosSeguidos % 12 === 0) {
+      console.error(
+        `[state] no pude guardar el estado (${e.code || e.name}): ${e.message}. ` +
+          'Los datos siguen en memoria y ' +
+          (reintenta ? `vuelvo a probar en ${Math.round(reintentoDiferidoMs() / 1000)} s` : 'se reintenta en el próximo guardado') +
+          (fallosSeguidos > 1 ? ` (${fallosSeguidos} intentos seguidos)` : '') +
+          '.'
+      );
+    }
+    if (reintenta) {
+      guardadoPendiente = setTimeout(() => {
+        guardadoPendiente = null;
+        guardarAhora({ bloqueante: false });
+      }, reintentoDiferidoMs());
+      if (guardadoPendiente.unref) guardadoPendiente.unref();
+    }
   }
 }
 
@@ -350,8 +394,33 @@ function guardar() {
   if (SOLO_LECTURA || guardadoPendiente) return;
   guardadoPendiente = setTimeout(() => {
     guardadoPendiente = null;
-    guardarAhora();
+    guardarAhora({ bloqueante: false });
   }, 1000);
+}
+
+/** Para /salud: { sinGuardarDesde (ms, 0 si guarda bien), fallos, error }. */
+function estadoDelGuardado() {
+  return { sinGuardarDesde, fallos: fallosSeguidos, error: sinGuardarDesde ? ultimoErrorGuardado : '' };
+}
+
+/**
+ * El aviso al grupo, si toca (index.js lo mira cada minuto): un ⚠️ cuando pasan más de 2 minutos sin
+ * poder guardar, uno solo por corte, y un ✅ cuando vuelve a guardar (solo si salió el ⚠️). null si no toca.
+ */
+function avisoDelGuardado(ahora = Date.now()) {
+  if (vueltaPorAvisar) {
+    vueltaPorAvisar = false;
+    return '✅ Volví a guardar el estado del bot (estado.json).';
+  }
+  if (!sinGuardarDesde || avisoGuardadoHecho || ahora - sinGuardarDesde <= AVISO_GUARDADO_MS) return null;
+  avisoGuardadoHecho = true;
+  const d = new Date(sinGuardarDesde);
+  const hora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return (
+    `⚠️ No puedo guardar el estado del bot (estado.json) desde las ${hora} (${ultimoErrorGuardado}, ${fallosSeguidos} ` +
+    'intentos). Los datos siguen en memoria y sigo probando; si el bot se reinicia ahora, se pierde lo de ese rato. ' +
+    'Algo tiene el archivo abierto (un editor, un antivirus o un respaldo).'
+  );
 }
 
 /** Cambios que tienen que estar en disco YA (ver marcarResumenEnviado). */
@@ -888,6 +957,8 @@ function todos() {
 
 module.exports = {
   obtener,
+  estadoDelGuardado,
+  avisoDelGuardado,
   respaldoPorHora,
   ultimoRespaldo,
   HORAS_DE_RESPALDO,

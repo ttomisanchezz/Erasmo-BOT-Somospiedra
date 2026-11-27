@@ -356,6 +356,24 @@ webhook ni los reenviaron): 9 clientes nuevos quedaron sin respuesta y ningún m
   una vez y no arma. El resumen va al grupo por la cola de avisos (sale a las 9). `TANDA_MANANA_ACTIVA=false` la apaga. `#tanda`
   manual no cambió.
 
+## Corte del webhook, EPERM y timeout de Sonnet (27/11/2026, Tomás; rama `piedra/guardado-timeout`)
+
+Salió del corte del 27/11 (de 07:13 a 08:35 no entró nada por el webhook y nadie se enteró), de 7 EPERM al guardar
+`estado.json` y de 8 de 354 respuestas de Sonnet cortadas con "This operation was aborted".
+- **Guardián con franja propia**: `GUARDIAN_HORA_DESDE` / `_HASTA` (7 a 23, hora de la PC) y `GUARDIAN_SIN_MENSAJES_MIN`
+  por defecto 30 (antes 45). La franja del seguimiento (`SEGUIMIENTO_HORA_*`) quedó solo para los recordatorios.
+- **Barrido de pendientes las 24 h**: en vivo `BARRIDO_HORA_DESDE=0` (solo `.env`; el código ya lo aceptaba).
+- **Guardado de `estado.json`**: compacto (sin sangrías, ~22 % menos). El guardado diferido (`guardar`, el del segundo
+  de gracia) ya no frena el bot: un solo intento y, con EPERM/EBUSY/EACCES, vuelve a probar a los
+  `ESTADO_REINTENTO_GUARDADO_MS` (5 s). `guardarAhora()` / `guardarYa()` y el de salida siguen con los reintentos
+  bloqueantes. Con más de 2 minutos sin poder guardar, un ⚠️ al grupo (uno por corte) y un ✅ al volver
+  (`state.avisoDelGuardado`, `index.revisarGuardadoEstado`, cada minuto). `/salud` → `guardadoEstado`.
+- **Timeout de Sonnet**: `CEREBRO_TIMEOUT_MS` por defecto 45000 (antes 20000). El corte que cae leyendo el cuerpo de la
+  respuesta ahora es "timeout" (antes salía "This operation was aborted"). El log de cada respuesta dice cuánto tardó
+  (`· 12.3 s`) y el de un fallo, `tras N s`. El timeout sigue sin reintento.
+- Tests: `guardian` (el corte de las 07:13), `persistencia` (compacto, diferido sin bloquear, aviso a los 2 min),
+  `piedra-sonnet` (timeout leyendo el cuerpo), `chats-viejos` (franja del guardián 0 a 24).
+
 ## Protecciones que hay que conservar (resumen; detalle en `_heredado-iphone/CLAUDE-iphone.md`, "Protecciones que no hay que sacar")
 
 - Ritmo humano: espera de 20-45 s antes de interpretar; lo que llega en ese rato se junta en la misma

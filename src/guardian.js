@@ -19,7 +19,7 @@
  *     grupos, estados), no los propios: el ⚠️ vuelve por el webhook como mensaje
  *     propio en el grupo y, si contara, rearmaría este control con su propio eco
  *     (Pendientes 2). Solo se mira dentro de la franja del
- *     seguimiento (SEGUIMIENTO_HORA_DESDE a SEGUIMIENTO_HORA_HASTA), y el silencio se
+ *     guardián (GUARDIAN_HORA_DESDE a _HASTA, 7 a 23 desde el 27/11/2026), y el silencio se
  *     cuenta desde que abrió la franja de hoy: de madrugada no llegan mensajes y eso
  *     no es una falla. Se rearma cuando vuelve a llegar algo, con un "✅ Volvieron a
  *     llegar mensajes".
@@ -86,7 +86,7 @@ function horaDe(ts, ahora) {
 
 function enFranja(ahora) {
   const hora = new Date(ahora).getHours();
-  return hora >= config.seguimiento.horaDesde && hora < config.seguimiento.horaHasta;
+  return hora >= config.guardian.horaDesde && hora < config.guardian.horaHasta;
 }
 
 /**
@@ -96,7 +96,7 @@ function enFranja(ahora) {
  * entero, para no avisar de más. Con la franja de 0 a 24 no hay madrugada que saltear.
  */
 function aperturaDeLaFranja(ahora) {
-  const { horaDesde, horaHasta } = config.seguimiento;
+  const { horaDesde, horaHasta } = config.guardian;
   if (horaDesde <= 0 && horaHasta >= 24) return 0;
   return new Date(ahora).setHours(horaDesde, 0, 0, 0);
 }

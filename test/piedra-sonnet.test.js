@@ -208,6 +208,8 @@ const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
   for (const [nombre, paso, motivo] of [
     ['error 500', sonnet.falla(500), /error 500/],
     ['timeout', sonnet.timeout(), /timeout/],
+    // 27/11/2026: en vivo salía "This operation was aborted" (el corte llegaba leyendo el cuerpo).
+    ['timeout leyendo el cuerpo', sonnet.cuerpoLento(), /Sonnet no pudo contestar \(timeout\)/],
   ]) {
     await check(`${nombre}: al cliente nada, 🔕 al grupo "Sonnet no pudo contestar"`, async () => {
       const num = nuevo();

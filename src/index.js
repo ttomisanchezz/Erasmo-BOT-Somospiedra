@@ -1051,12 +1051,14 @@ async function contestarConSonnet(chatId, texto, nombre, { audio = false, fotos 
     cerebro.alContestar();
     console.log(
       `[sonnet] ${chatId}: ${c.resultado.escalar ? `escala (${c.resultado.motivo})` : `contesta ${c.resultado.mensajes.length} mensaje(s)`} · ` +
-        `leyó ${cerebro.leidosTexto(c.r.leidos)} · US$${c.r.usd}`
+        `leyó ${cerebro.leidosTexto(c.r.leidos)} · US$${c.r.usd}` +
+        (Number.isFinite(c.r.ms) ? ` · ${(c.r.ms / 1000).toFixed(1)} s` : '')
     );
     return { ...c.resultado, deSonnet: c.r };
   }
   const motivo = cerebro.alFallar(c.error);
-  console.warn(`[sonnet] ${chatId}: ${motivo} (${c.error}): no le contesto y aviso al grupo`);
+  const tardo = c.r && Number.isFinite(c.r.ms) ? ` tras ${(c.r.ms / 1000).toFixed(1)} s` : '';
+  console.warn(`[sonnet] ${chatId}: ${motivo} (${c.error})${tardo}: no le contesto y aviso al grupo`);
   return { escalar: true, motivo, mensajes: [], callar: false, sonnetFallo: c.r };
 }
 
@@ -1123,6 +1125,20 @@ async function revisarAvisosPendientes(ahora = Date.now()) {
 }
 
 setInterval(() => revisarAvisosPendientes().catch((e) => console.error('[avisos] el barrido falló:', e.message)), 60 * 1000);
+
+/**
+ * 27/11/2026: si estado.json no se puede guardar hace más de 2 minutos (EPERM/EBUSY: algo tiene el archivo
+ * abierto), un ⚠️ al grupo, uno por corte, y un ✅ cuando vuelve (state.avisoDelGuardado). Sale ya, a
+ * cualquier hora, como el aviso del estado dañado. Cada minuto.
+ */
+async function revisarGuardadoEstado(ahora = Date.now()) {
+  const texto = state.avisoDelGuardado(ahora);
+  if (!texto) return;
+  console.error(`[state] ${texto}`);
+  await evolution.avisarGrupo(texto, { inmediato: true });
+}
+
+setInterval(() => revisarGuardadoEstado().catch((e) => console.error('[state] no pude avisar del guardado:', e.message)), 60 * 1000);
 
 /**
  * En qué modo se armó una propuesta, para el registro de aprendizaje: 'escucha', 'borrador',
@@ -1918,6 +1934,7 @@ async function datosDeSalud() {
     duplicadosDescartados,
     // Barrido de pendientes (27/11/2026): el último barrido, el último completo y el último error.
     barridoPendientes: barridoPendientes.estado(),
+    guardadoEstado: state.estadoDelGuardado(),
     // Guardián de Evolution: lo último que leyó de la instancia y si hay un corte detectado sin resolver.
     estadoInstancia: guardian.estado().estadoInstancia,
     guardianAvisoActivo: guardian.estado().avisoActivo,
@@ -2470,6 +2487,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  revisarGuardadoEstado,
   app,
   escuchar,
   datosDeSalud,

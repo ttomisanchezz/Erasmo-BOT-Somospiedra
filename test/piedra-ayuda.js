@@ -105,6 +105,8 @@ function preparar(entorno = {}) {
     escala: (motivo) => [usar('escalar', { motivo })],
     falla: (status = 500) => ({ status }),
     timeout: () => ({ timeout: true }),
+    // 27/11/2026: la API ya mandó los encabezados (200) y el cuerpo no termina de llegar antes del timeout.
+    cuerpoLento: () => ({ cuerpoLento: true }),
     /** Los pasos de los pedidos que siguen, en orden; limpia los pedidos anotados. */
     guion(...pasos) {
       this.pasos = pasos;
@@ -129,6 +131,18 @@ function preparar(entorno = {}) {
           rechazar(e);
         })
       );
+    }
+    if (paso.cuerpoLento) {
+      // Como fetch de verdad: el abort durante la lectura del cuerpo rechaza con "This operation was aborted".
+      const lento = () =>
+        new Promise((_, rechazar) =>
+          opciones.signal.addEventListener('abort', () => {
+            const e = new Error('This operation was aborted');
+            e.name = 'AbortError';
+            rechazar(e);
+          })
+        );
+      return { ok: true, status: 200, json: lento, text: lento };
     }
     if (paso.status) return comoRespuesta(paso.status, { type: 'error', error: { type: 'api_error', message: 'de mentira' } });
     return comoRespuesta(200, { id: 'msg', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: paso, stop_reason: 'tool_use', usage: { ...USO } });

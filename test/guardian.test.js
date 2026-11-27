@@ -59,6 +59,9 @@ process.env.RESUMEN_ACTIVO = 'false';
 process.env.GUARDIAN_ACTIVO = 'true';
 process.env.GUARDIAN_MIN = '5';
 process.env.GUARDIAN_SIN_MENSAJES_MIN = '45';
+// La franja del guardián es suya desde el 27/11/2026 (GUARDIAN_HORA_*); los casos de abajo siguen con 9 a 22.
+process.env.GUARDIAN_HORA_DESDE = '9';
+process.env.GUARDIAN_HORA_HASTA = '22';
 process.env.EVOLUTION_URL = EVOLUTION;
 process.env.EVOLUTION_INSTANCE = INSTANCIA;
 process.env.EVOLUTION_APIKEY = 'clave-de-prueba';
@@ -401,6 +404,28 @@ const hhmm = (ts) => {
     assert.deepStrictEqual(alGrupo, ['⚠️ Evolution dice open pero no llega ningún mensaje desde las 23:30 del 20/09.']);
   });
 
+  await check('el corte del 27/11 (último mensaje 07:13): con la franja propia de 7 a 23 y 30 min, a las 07:43 no avisa y a las 07:44 sí', async () => {
+    limpiar();
+    const antes = { ...config.guardian };
+    const antesSeg = { ...config.seguimiento };
+    Object.assign(config.guardian, { horaDesde: 7, horaHasta: 23, sinMensajesMin: 30 });
+    // La franja del seguimiento (recordatorios) ya no manda en el guardián.
+    Object.assign(config.seguimiento, { horaDesde: 9, horaHasta: 22 });
+    try {
+      const manana = { ultimoMensaje: a(7, 13), arranque: a(8, 0, 20) };
+      await barrer(a(7, 43), manana);
+      assert.deepStrictEqual(alGrupo, [], 'avisó antes de los 30 min: ' + JSON.stringify(alGrupo));
+      await barrer(a(7, 44), manana);
+      assert.deepStrictEqual(alGrupo, ['⚠️ Evolution dice open pero no llega ningún mensaje desde las 07:13.']);
+      limpiar();
+      await barrer(a(23, 30), { ultimoMensaje: a(22, 0) });
+      assert.deepStrictEqual(alGrupo, [], 'a las 23:30 la franja está cerrada');
+    } finally {
+      Object.assign(config.guardian, antes);
+      Object.assign(config.seguimiento, antesSeg);
+    }
+  });
+
   await check('sin ningún mensaje desde el arranque, el silencio se cuenta desde que arrancó el bot', async () => {
     limpiar();
     await barrer(a(10, 30), { ultimoMensaje: null, arranque: a(10, 0) });
@@ -507,7 +532,7 @@ const hhmm = (ts) => {
     }
   });
 
-  await check('valores por defecto: activo, cada 5 minutos y 45 minutos sin mensajes', async () => {
+  await check('valores por defecto: activo, cada 5 minutos, 30 minutos sin mensajes y franja de 7 a 23', async () => {
     // config.js lee el entorno al cargarse: se mira en otro proceso, con las tres
     // variables vacías para no heredar nada del .env de la máquina.
     const leer = (env) =>
@@ -517,23 +542,34 @@ const hhmm = (ts) => {
           ['-e', `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(__dirname, '..', 'src', 'config.js'))}).guardian))`],
           {
             cwd: __dirname,
-            env: { ...process.env, GUARDIAN_ACTIVO: '', GUARDIAN_MIN: '', GUARDIAN_SIN_MENSAJES_MIN: '', ...env },
+            env: { ...process.env, GUARDIAN_ACTIVO: '', GUARDIAN_MIN: '', GUARDIAN_SIN_MENSAJES_MIN: '', GUARDIAN_HORA_DESDE: '', GUARDIAN_HORA_HASTA: '', ...env },
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'],
           }
         )
       );
-    assert.deepStrictEqual(leer({}), { activo: true, min: 5, sinMensajesMin: 45 });
+    assert.deepStrictEqual(leer({}), { activo: true, min: 5, sinMensajesMin: 30, horaDesde: 7, horaHasta: 23 });
     assert.deepStrictEqual(leer({ GUARDIAN_ACTIVO: 'false', GUARDIAN_MIN: '2', GUARDIAN_SIN_MENSAJES_MIN: '90' }), {
       activo: false,
       min: 2,
       sinMensajesMin: 90,
+      horaDesde: 7,
+      horaHasta: 23,
     });
-    // Un valor ilegible no puede dejar el barrido corriendo sin pausa.
-    assert.deepStrictEqual(leer({ GUARDIAN_MIN: 'cinco', GUARDIAN_SIN_MENSAJES_MIN: '0' }), {
+    assert.deepStrictEqual(leer({ GUARDIAN_HORA_DESDE: '0', GUARDIAN_HORA_HASTA: '24' }), {
       activo: true,
       min: 5,
-      sinMensajesMin: 45,
+      sinMensajesMin: 30,
+      horaDesde: 0,
+      horaHasta: 24,
+    });
+    // Un valor ilegible no puede dejar el barrido corriendo sin pausa.
+    assert.deepStrictEqual(leer({ GUARDIAN_MIN: 'cinco', GUARDIAN_SIN_MENSAJES_MIN: '0', GUARDIAN_HORA_DESDE: 'siete' }), {
+      activo: true,
+      min: 5,
+      sinMensajesMin: 30,
+      horaDesde: 7,
+      horaHasta: 23,
     });
   });
 
@@ -647,9 +683,9 @@ const hhmm = (ts) => {
 
   await check('el barrido de index.js usa el ultimoEntrante del webhook, el mismo de /salud', async () => {
     limpiar();
-    const antes = { desde: config.seguimiento.horaDesde, hasta: config.seguimiento.horaHasta };
-    config.seguimiento.horaDesde = 0; // la prueba corre a cualquier hora
-    config.seguimiento.horaHasta = 24;
+    const antes = { desde: config.guardian.horaDesde, hasta: config.guardian.horaHasta };
+    config.guardian.horaDesde = 0; // la prueba corre a cualquier hora
+    config.guardian.horaHasta = 24;
     try {
       const r = await pedir('POST', '/webhook', {
         event: 'messages.upsert',
@@ -668,8 +704,8 @@ const hhmm = (ts) => {
         alGrupo[0]
       );
     } finally {
-      config.seguimiento.horaDesde = antes.desde;
-      config.seguimiento.horaHasta = antes.hasta;
+      config.guardian.horaDesde = antes.desde;
+      config.guardian.horaHasta = antes.hasta;
     }
   });
 
@@ -698,14 +734,14 @@ const hhmm = (ts) => {
     return ts;
   };
   async function conFranjaAbierta(fn) {
-    const antes = { desde: config.seguimiento.horaDesde, hasta: config.seguimiento.horaHasta };
-    config.seguimiento.horaDesde = 0; // la prueba corre a cualquier hora
-    config.seguimiento.horaHasta = 24;
+    const antes = { desde: config.guardian.horaDesde, hasta: config.guardian.horaHasta };
+    config.guardian.horaDesde = 0; // la prueba corre a cualquier hora
+    config.guardian.horaHasta = 24;
     try {
       await fn();
     } finally {
-      config.seguimiento.horaDesde = antes.desde;
-      config.seguimiento.horaHasta = antes.hasta;
+      config.guardian.horaDesde = antes.desde;
+      config.guardian.horaHasta = antes.hasta;
     }
   }
 

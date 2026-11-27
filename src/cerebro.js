@@ -737,7 +737,21 @@ async function llamarApi(cuerpo, intento = 0) {
       }
       throw new Error(`Anthropic: ${e.message}${causa ? ` (${causa})` : ''}`);
     }
-    if (res.ok) return await res.json();
+    // 27/11/2026: el timeout también puede caer leyendo el cuerpo (la API ya mandó los encabezados): ahí
+    // fetch rechaza con "This operation was aborted" y salía tal cual al grupo. Es el mismo timeout: se
+    // reintenta una vez, como el de arriba.
+    if (res.ok) {
+      try {
+        return await res.json();
+      } catch (e) {
+        if (!e || e.name !== 'AbortError') throw e;
+        if (intento < 1) {
+          clearTimeout(reloj);
+          return llamarApi(cuerpo, intento + 1);
+        }
+        throw new Error(`Anthropic no respondió en ${config.cerebro.timeoutMs / 1000}s`);
+      }
+    }
     const detalle = String(await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
     if ((res.status === 429 || res.status >= 500) && intento < 1) {
       clearTimeout(reloj);
