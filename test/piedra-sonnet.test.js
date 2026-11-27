@@ -7,7 +7,7 @@
  *   2. El pedido: solo `responder` y `escalar`, las reglas de Piedra, sin el número del cliente.
  *   3. `responder` sale al cliente (tope de 4 mensajes de 300 como máximo, del 4º en adelante juntos).
  *   4. Cualquier monto frena: Sonnet tiene una vuelta para corregir; si vuelve a frenar, escala callado.
- *   5. `escalar`: al cliente UNA vez el mensaje fijo "Enseguida te respondemos." (lo manda el código; Tomás y
+ *   5. `escalar`: al cliente UNA vez el mensaje fijo "Ya lo vemos! 😊 Enseguida te respondemos." (lo manda el código; Tomás y
  *      Fran, 16/11/2026), 🔕 al grupo, el chat queda callado y lo que sigue no llama a Sonnet ni lo repite.
  *   6. Sonnet falla (500, timeout, sin clave): silencio con el cliente y aviso al grupo, sin respaldo.
  *   7. Lo que ya se le dijo no se repite: si todo es repetido, escala.
@@ -21,7 +21,7 @@ const { bot, config, sonnet, aClientes, alGrupo, mensaje, state, jid, eventos, c
 
 // El único mensaje que el código le manda al cliente cuando le pasa el chat al equipo (16/11/2026). Va escrito
 // acá a mano, a propósito: es el texto exacto que decidieron Tomás y Fran.
-const AVISO_ESCALADO = 'Enseguida te respondemos.';
+const AVISO_ESCALADO = 'Ya lo vemos! 😊 Enseguida te respondemos.';
 
 let n = 100;
 const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
@@ -97,7 +97,7 @@ const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
     sonnet.guion(sonnet.escala('pregunta precio'));
     await bot.procesar(mensaje(num, 'hola, cuanto sale la piedra bola?'));
     const body = sonnet.pedidos[0].body;
-    assert.deepStrictEqual(body.tools.map((t) => t.name).sort(), ['agendar_seguimiento', 'buscar_productos', 'cotizar', 'cotizar_envio', 'escalar', 'mandar_catalogo', 'responder', 'volver_a_preguntar']);
+    assert.deepStrictEqual(body.tools.map((t) => t.name).sort(), ['agendar_seguimiento', 'buscar_productos', 'cotizar', 'cotizar_envio', 'cotizar_tela_antimaleza', 'escalar', 'mandar_catalogo', 'responder', 'volver_a_preguntar']);
     assert.match(body.system[0].text, /Somos Piedra/);
     assert.ok(!/iphone|chiara|canje|bater|techsur|icloud/i.test(body.system[0].text), 'las reglas traen algo de iPhone');
     const texto = sonnet.textoDelPedido(0);
@@ -133,7 +133,7 @@ const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
     ['4 cifras peladas', 'te queda en 15000'],
     ['con k', 'sale 20k'],
   ]) {
-    await check(`un monto ${nombre} ("${texto}"): frena dos veces y escala callado, al cliente solo "Enseguida te respondemos."`, async () => {
+    await check(`un monto ${nombre} ("${texto}"): frena dos veces y escala callado, al cliente solo "Ya lo vemos! 😊 Enseguida te respondemos."`, async () => {
       const num = nuevo();
       sonnet.guion(sonnet.responde([texto]), sonnet.responde([texto]));
       await bot.procesar(mensaje(num, 'cuanto sale?'));
@@ -181,7 +181,7 @@ const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
 
   console.log('\nescalar\n');
 
-  await check('escalar: al cliente UNA vez "Enseguida te respondemos.", 🔕 al grupo con el motivo, y lo que sigue queda callado sin llamar a Sonnet', async () => {
+  await check('escalar: al cliente UNA vez "Ya lo vemos! 😊 Enseguida te respondemos.", 🔕 al grupo con el motivo, y lo que sigue queda callado sin llamar a Sonnet', async () => {
     const num = nuevo();
     sonnet.guion(sonnet.escala('pregunta si hacen envíos a Plottier'));
     await bot.procesar(mensaje(num, 'hacen envios a plottier?'));

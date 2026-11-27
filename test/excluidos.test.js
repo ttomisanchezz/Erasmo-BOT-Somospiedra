@@ -697,8 +697,8 @@ async function caso(nombre, fn) {
     assert.strictEqual(p.eventos(N, 'silencio').filter((e) => e.motivo === 'excluido').length, 1);
   });
 
-  // (c2) el mensaje fijo del escalado ("Enseguida te respondemos.", 16/11/2026): el control de antes de mandarlo.
-  await caso('freno (c2): un #excluir cuando el escalado ya avisó al grupo: el "Enseguida te respondemos." no sale', async () => {
+  // (c2) el mensaje fijo del escalado ("Ya lo vemos! 😊 Enseguida te respondemos.", 16/11/2026): el control de antes de mandarlo.
+  await caso('freno (c2): un #excluir cuando el escalado ya avisó al grupo: el "Ya lo vemos! 😊 Enseguida te respondemos." no sale', async () => {
     const control = '5490000000229';
     const N = '5490000000230';
     // 300 ms de espera antes del envío: el #excluir entra con margen aunque la máquina esté cargada.
@@ -706,7 +706,7 @@ async function caso(nombre, fn) {
     // El control: sin el #excluir, pasada la espera sale.
     sonnet.guion(sonnet.escala('pide envío a Plottier'), sonnet.escala('pide envío a Centenario'));
     await bot.procesar(mensaje(control, 'hacen envios a plottier?'));
-    assert.deepStrictEqual(aClientes, [{ numero: jid(control), texto: 'Enseguida te respondemos.' }], 'el caso no prueba nada: sin excluir no salió');
+    assert.deepStrictEqual(aClientes, [{ numero: jid(control), texto: 'Ya lo vemos! 😊 Enseguida te respondemos.' }], 'el caso no prueba nada: sin excluir no salió');
     aClientes.length = 0;
     alGrupo.length = 0;
     const tanda = bot.procesar(mensaje(N, 'hacen envios a centenario?'));

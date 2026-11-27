@@ -177,19 +177,31 @@ function esViejo(data) {
  * 16/11/2026): este texto exacto, UNA vez por escalado y a cualquier hora. No lo escribe Sonnet (su guardia no
  * cambió y este envío no pasa por ella): lo manda `escalarEnSilencio`.
  */
-const AVISO_ESCALADO = 'Enseguida te respondemos.';
-const AVISO_ESCALADO_NOCHE = 'Te respondemos a primera hora.';
+// Más cálidos desde el 27/11/2026 (Tomás: "queda muy seco, ponele aunque sea un emoji, hay que simpatizar con el cliente").
+const AVISO_ESCALADO = 'Ya lo vemos! 😊 Enseguida te respondemos.';
+const AVISO_ESCALADO_NOCHE = 'Ya lo vemos! 😊 Te respondemos a primera hora.';
+/**
+ * Envío a una localidad fuera de la zona de reparto (Tomás, 27/11/2026): "decirle al cliente que podemos consultar con
+ * algún transporte o vemos cómo poder llevarlo". Lo elige el código por el motivo del escalado (MOTIVO_FUERA_DE_ZONA,
+ * que pide cotizar_envio), nunca Sonnet.
+ */
+const AVISO_FUERA_DE_ZONA = 'Hasta ahí no solemos llegar, pero lo consultamos con algún transporte o vemos cómo llevártelo 😊 Enseguida te respondemos.';
+const AVISO_FUERA_DE_ZONA_NOCHE = 'Hasta ahí no solemos llegar, pero lo consultamos con algún transporte o vemos cómo llevártelo 😊 Te respondemos a primera hora.';
+const MOTIVO_FUERA_DE_ZONA = /env[ií]o fuera de zona/i;
+/** Todos los textos fijos del escalado (para no repetirlos: frenoPorRelectura). */
+const AVISOS_FIJOS = [AVISO_ESCALADO, AVISO_ESCALADO_NOCHE, AVISO_FUERA_DE_ZONA, AVISO_FUERA_DE_ZONA_NOCHE];
 
 /**
  * Qué texto fijo recibe el cliente al escalar, según la hora de Argentina (Tomás, 19/11/2026), o null si no le
  * sale nada: de 1 a 9 (`config.avisoEscalado`), nada; de 20 a 1, "Te respondemos a primera hora."; de día,
  * "Enseguida te respondemos.". El chat escala igual y el grupo recibe el aviso igual: solo cambia el texto.
  */
-function textoDelAvisoDeEscalado(ts = Date.now(), cfg = config.avisoEscalado) {
+function textoDelAvisoDeEscalado(ts = Date.now(), cfg = config.avisoEscalado, motivo = '') {
   const h = avisosCola.horaArgentina(ts);
   const { sinAvisoDesde, sinAvisoHasta, nocheDesde } = cfg;
   if (sinAvisoDesde < sinAvisoHasta && h >= sinAvisoDesde && h < sinAvisoHasta) return null;
   const noche = nocheDesde < 24 && (h >= nocheDesde || (sinAvisoDesde < nocheDesde && h < sinAvisoDesde));
+  if (MOTIVO_FUERA_DE_ZONA.test(String(motivo || ''))) return noche ? AVISO_FUERA_DE_ZONA_NOCHE : AVISO_FUERA_DE_ZONA;
   return noche ? AVISO_ESCALADO_NOCHE : AVISO_ESCALADO;
 }
 
@@ -246,7 +258,7 @@ async function escalarEnSilencio({ chatId, nombre, motivo, ctx, calla = true, ta
   // solo si calla.
   const leLlega = evolution.leLlegaAlCliente(chatId);
   const pasaAEscalado = control.escalaEncima(ctx, calla);
-  const texto = textoDelAvisoDeEscalado();
+  const texto = textoDelAvisoDeEscalado(Date.now(), config.avisoEscalado, motivo);
   const conAviso = calla === true && pasaAEscalado && texto !== null;
   if (calla === true && pasaAEscalado && texto === null) console.log(`[escalado] ${chatId}: es de madrugada, al cliente no le mando nada`);
 
@@ -291,7 +303,7 @@ async function frenoPorRelectura(chatId) {
   if (!leido.evolution) return `no pude releer el chat en Evolution (${leido.error})`;
   const ultimas = leido.lineas.slice(-Math.max(RELEER_ANTES_DEL_AVISO, 1));
   if (ultimas.some((l) => l.humano === true)) return 'una persona de la cuenta ya escribió en los últimos mensajes';
-  const fijos = new Set([AVISO_ESCALADO, AVISO_ESCALADO_NOCHE]);
+  const fijos = new Set(AVISOS_FIJOS);
   if (ultimas.some((l) => l.quien !== 'cliente' && fijos.has(String(l.texto || '').trim()))) return 'el aviso ya está en los últimos mensajes';
   const finales = [];
   for (let i = ultimas.length - 1; i >= 0 && ultimas[i].quien === 'cliente'; i--) finales.unshift(ultimas[i]);
@@ -1313,7 +1325,10 @@ async function atenderTanda(chatId, nombre, cola, { cortarPorMensajeNuevo = true
     if (resultado.escalar && !mensajes.length) {
       // El cliente solo cerró la charla ("Gracias!", "Genial") y Sonnet no tiene nada para agregar: no es algo que
       // necesite a una persona. Ni aviso al grupo, ni "Enseguida te respondemos.", ni el chat callado 24 h (Tomás, 23/11/2026).
-      if (!resultado.sonnetFallo && !audioFallido && !pedidos.length && conTexto.length && conTexto.every(lineaEsCierre)) {
+      // También cuando Sonnet escala con "cierre de la charla" (la regla de cerebro-reglas.md para un acuse después de la
+      // despedida): esCierre no conoce todas las formas ("Ok gracias por su atención", "Sisi no hay drama"; 27/11/2026).
+      const cierreDeSonnet = /cierre de la charla/i.test(String(resultado.motivo || ''));
+      if (!resultado.sonnetFallo && !audioFallido && !pedidos.length && conTexto.length && (cierreDeSonnet || conTexto.every(lineaEsCierre))) {
         console.log(`[cierre] ${chatId}: el cliente cerró la charla y no hay nada para agregar: no escalo ni aviso`);
         sinRespuesta('cierre');
         return;
@@ -2477,6 +2492,8 @@ module.exports = {
   TECHO_TANDA,
   AVISO_ESCALADO,
   AVISO_ESCALADO_NOCHE,
+  AVISO_FUERA_DE_ZONA,
+  AVISO_FUERA_DE_ZONA_NOCHE,
   revisarRecontactos,
   textoDelAvisoDeEscalado,
 };

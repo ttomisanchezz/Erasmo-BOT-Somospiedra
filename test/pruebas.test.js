@@ -57,8 +57,8 @@ const hoy = armar.diaDe(Date.now());
     assert.match(md, /- `mandar_catalogo` \{\} → ok: va con los mensajes/);
     assert.match(md, /- Salió: documento \(catálogo en PDF\)/);
     // La escalada: al cliente le llegó solo el mensaje fijo del código (16/11/2026), y figura como lo que salió.
-    assert.match(md, /\*\*Erasmo escaló\*\* \(al cliente solo le llegó "Enseguida te respondemos\."\): pide envío a Plottier, adoquines ojito 10 m²/);
-    assert.match(md, /- Salió: texto · "Enseguida te respondemos\."/);
+    assert.match(md, /\*\*Erasmo escaló\*\* \(al cliente solo le llegó "Ya lo vemos! 😊 Enseguida te respondemos\."\): pide envío a Plottier, adoquines ojito 10 m²/);
+    assert.match(md, /- Salió: texto · "Ya lo vemos! 😊 Enseguida te respondemos\."/);
     // La ficha y el costo.
     assert.match(md, /## Ficha del chat[\s\S]*En qué quedó: escaló: pide envío a Plottier/);
     assert.match(md, /Reglas del cerebro: [0-9a-f]{8}/);
@@ -73,7 +73,7 @@ const hoy = armar.diaDe(Date.now());
     const sin = armar.armarMarkdown({ eventos, fecha: hoy, ultimos4: '5806' });
     assert.match(sin, /\*\*Erasmo escaló\*\* \(al cliente no le llegó nada\): pide envío/);
     // Si el envío del mensaje fijo falló, tampoco le llegó.
-    const fallido = { tipo: 'entrega', ts: `${hoy}T15:00:32.000Z`, tanda: 'T1', formato: 'texto', origen: 'escalado', texto: 'Enseguida te respondemos.', error: 'Evolution 500' };
+    const fallido = { tipo: 'entrega', ts: `${hoy}T15:00:32.000Z`, tanda: 'T1', formato: 'texto', origen: 'escalado', texto: 'Ya lo vemos! 😊 Enseguida te respondemos.', error: 'Evolution 500' };
     const conError = armar.armarMarkdown({ eventos: [...eventos, fallido], fecha: hoy, ultimos4: '5806' });
     assert.match(conError, /\*\*Erasmo escaló\*\* \(al cliente no le llegó nada\): pide envío/);
     assert.match(conError, /NO salió: Evolution 500/);
@@ -82,7 +82,7 @@ const hoy = armar.diaDe(Date.now());
     assert.match(sinId, /\*\*Erasmo escaló\*\* \(al cliente no le llegó nada\): pide envío/);
     // Con el id, sí.
     const conId = armar.armarMarkdown({ eventos: [...eventos, { ...fallido, error: undefined, id: 'EV1' }], fecha: hoy, ultimos4: '5806' });
-    assert.match(conId, /\*\*Erasmo escaló\*\* \(al cliente solo le llegó "Enseguida te respondemos\."\): pide envío/);
+    assert.match(conId, /\*\*Erasmo escaló\*\* \(al cliente solo le llegó "Ya lo vemos! 😊 Enseguida te respondemos\."\): pide envío/);
   });
   await check('lo que el cliente escribió y no entró a una tanda va aparte, con el motivo', async () => {
     const otro = '5490000008001';

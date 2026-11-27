@@ -682,7 +682,7 @@ async function mandarTanda(id, extra = '') {
     assert.ok(grupoCon(/🔕|SIN RESPUESTA/).length === 0, 'no escala ni avisa por el chat');
   });
 
-  await caso('escalar sale como un escalado normal: el 🔕 al grupo y, una vez, "Enseguida te respondemos."', async () => {
+  await caso('escalar sale como un escalado normal: el 🔕 al grupo y, una vez, "Ya lo vemos! 😊 Enseguida te respondemos."', async () => {
     const chatId = sembrar(1, { texto: 'necesito envío a Plottier' });
     sonnetPorTexto([['Plottier', sonnet.escala('pide envío fuera de Neuquén')]]);
     const id = await armarTanda();

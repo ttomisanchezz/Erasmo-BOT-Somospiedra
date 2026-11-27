@@ -137,11 +137,11 @@ const alCliente = (num) => aClientes.filter((m) => m.numero === jid(num)).map((m
     await bot.procesar(mensaje(num, 'precio adoquin ojito 10 m2 efectivo'));
     assert.deepStrictEqual(alCliente(num), ['Te sale $780.000, sin factura.']);
   });
-  await check('cotizar con error (FALTA DATO o un producto que no está): Sonnet escala y el cliente solo recibe "Enseguida te respondemos."', async () => {
+  await check('cotizar con error (FALTA DATO o un producto que no está): Sonnet escala y el cliente solo recibe "Ya lo vemos! 😊 Enseguida te respondemos."', async () => {
     const num = deTester();
     sonnet.guion([sonnet.usar('cotizar', { producto: 'Mármol de Carrara', m2: '4' })], sonnet.escala('pide mármol de Carrara, no está en la lista'));
     await bot.procesar(mensaje(num, 'cuanto sale el marmol de carrara 4 m2'));
-    assert.deepStrictEqual(alCliente(num), ['Enseguida te respondemos.']);
+    assert.deepStrictEqual(alCliente(num), ['Ya lo vemos! 😊 Enseguida te respondemos.']);
     assert.ok(alGrupo.some((t) => /mármol de Carrara/.test(t)));
     assert.match(state.todos()[jid(num)].ficha.quedo, /^escaló/);
   });
@@ -174,11 +174,11 @@ const alCliente = (num) => aClientes.filter((m) => m.numero === jid(num)).map((m
     await bot.procesar(mensaje(num, 'me lo mandás de nuevo? no lo encuentro'));
     assert.strictEqual(alCliente(num).filter((t) => t === '[documento]').length, 2);
   });
-  await check('si el turno termina en escalar, el catálogo no sale ni se marca (al cliente solo "Enseguida te respondemos.")', async () => {
+  await check('si el turno termina en escalar, el catálogo no sale ni se marca (al cliente solo "Ya lo vemos! 😊 Enseguida te respondemos.")', async () => {
     const num = deTester();
     sonnet.guion([sonnet.usar('mandar_catalogo', {})], sonnet.escala('pide envío a Cipolletti'));
     await bot.procesar(mensaje(num, 'mandame el catalogo y decime si envian a cipolletti'));
-    assert.deepStrictEqual(alCliente(num), ['Enseguida te respondemos.']);
+    assert.deepStrictEqual(alCliente(num), ['Ya lo vemos! 😊 Enseguida te respondemos.']);
     assert.strictEqual(state.todos()[jid(num)].catalogoEnviado, undefined);
   });
   await check('promete el catálogo sin llamar a la herramienta: la guardia lo frena', async () => {
@@ -402,7 +402,7 @@ const alCliente = (num) => aClientes.filter((m) => m.numero === jid(num)).map((m
       assert.deepStrictEqual(state.colaAvisos(), []);
     });
   });
-  await check('escalar de noche: el 🔕 espera en la cola hasta las 9, pero "Enseguida te respondemos." le sale al cliente en el momento', async () => {
+  await check('escalar de noche: el 🔕 espera en la cola hasta las 9, pero "Ya lo vemos! 😊 Enseguida te respondemos." le sale al cliente en el momento', async () => {
     const num = deTester();
     const deMentira = evolution.avisarGrupo;
     evolution.avisarGrupo = real.avisarGrupo;
@@ -411,7 +411,7 @@ const alCliente = (num) => aClientes.filter((m) => m.numero === jid(num)).map((m
         state.guardarColaAvisos([]);
         sonnet.guion(sonnet.escala('pide envío a Plottier'));
         await bot.procesar(mensaje(num, 'hacen envios a plottier?'));
-        assert.deepStrictEqual(alCliente(num), ['Enseguida te respondemos.']);
+        assert.deepStrictEqual(alCliente(num), ['Ya lo vemos! 😊 Enseguida te respondemos.']);
         assert.deepStrictEqual(alGrupo, [], 'el aviso salió afuera de la franja');
         assert.strictEqual(state.colaAvisos().length, 1);
         assert.match(JSON.stringify(state.colaAvisos()[0]), /SIN RESPUESTA[\s\S]*pide envío a Plottier/);

@@ -122,7 +122,8 @@ module.exports = {
     modo: modoDelCerebro(process.env.CEREBRO_MODO),
     modelo: process.env.CEREBRO_MODELO || 'claude-sonnet-5-5',
     // Cada pedido a la API (una vuelta de herramientas). Si tarda más, ese turno es un error.
-    timeoutMs: parseInt(process.env.CEREBRO_TIMEOUT_MS || '20000', 10) || 20000,
+    // 45 s desde el 27/11/2026 (con 20 s, Sonnet con herramientas se cortaba seguido).
+    timeoutMs: parseInt(process.env.CEREBRO_TIMEOUT_MS || '45000', 10) || 45000,
     // Cuánto piensa: low, medium o high. Para chat y con apuro, Anthropic recomienda empezar en
     // medium o low (el default de la API es high, más lento y más caro).
     esfuerzo: (process.env.CEREBRO_ESFUERZO || 'medium').trim().toLowerCase(),

@@ -119,6 +119,30 @@ de 20 minutos con una persona de por medio. Test: `test/piedra-relectura.test.js
 - Para verlo en vivo: `npm run pruebas`; en el registro, `silencio` con motivo `cierre` y, en el log del bot, `[escalado] …: no le
   mando "Enseguida te respondemos."` con el motivo del freno.
 
+## Conversación del 27/11/2026 (Tomás, tras revisar los chats del 18 al 27/11)
+
+Análisis: `bot/mejoras-conversacion-2026-11-27.md`. Test: `test/conversacion-1127.test.js`.
+- **Aviso fijo del escalado, más cálido**: "Ya lo vemos! 😊 Enseguida te respondemos." / "Ya lo vemos! 😊 Te respondemos a
+  primera hora." Si el motivo empieza con "envío fuera de zona" (lo pide `cotizar_envio`), el texto es
+  `AVISO_FUERA_DE_ZONA`: "Hasta ahí no solemos llegar, pero lo consultamos con algún transporte o vemos cómo llevártelo 😊…".
+- **Envíos** (`cotizar_envio`): Neuquén capital $35.000; Centenario y Cipolletti $40.000; Plottier, Fernández Oro ("oro"),
+  Cinco Saltos, Barda del Medio, Vista Alegre y el resto del Alto Valle cercano $45.000; General Roca y Cervantes: llegamos,
+  pero "depende de la cantidad": escala sin monto; cualquier otra: "envío fuera de zona".
+- **Tela antimaleza** (`cotizar_tela_antimaleza`, nueva): 1,50 m de ancho, por metro lineal a $6.000 (efectivo o
+  transferencia; tarjeta y factura escalan). Metros: los que diga; con m², para arriba de m²/1,5; con largo y ancho, la menor
+  forma de tender los paños. Tope 300 metros.
+- **Cierre**: un escalado de Sonnet con "cierre de la charla" no avisa ni escribe nada aunque `esCierre` no conozca la frase;
+  `esCierre` suma "su", "dela", "muy amable", "saludos", "no hay drama/problema", "lo tengo en cuenta".
+- **Guardia**: frena "preguntá/consultá/buscá por Erasmo" (en el local: Franco o Jesús).
+- **Sonnet**: `CEREBRO_TIMEOUT_MS` por defecto 45000 (antes 20000) y el timeout se reintenta una vez.
+- **Reactivación**: no le escribe (y lo descarta) a un chat en plena compra: alias/CBU/CVU de la cuenta o "transferí",
+  "comprobante", "señé" del cliente (`reactivacion.enPlenaCompra`).
+- **`cotizar` (granza)** devuelve `linea_cantidad`, la línea 📦 ya escrita (nunca "Son 1 bolsas").
+- **Reglas** (`cerebro-reglas.md`): Franco o Jesús; referencia de la dirección (antes de Collón Curá); precio de la granza en
+  la misma respuesta; tela antimaleza; pegamento (porcelanato para lajas, pinturerías para granza), tránsito de autos,
+  mezclar colores, "¿ustedes colocan?" se contesta; "cuando cobre / en diciembre" no es cierre sin comprar (seguimiento).
+- El catálogo en el primer mensaje se queda (Tomás).
+
 ## El cerebro (`src/cerebro.js` + `src/cerebro-reglas.md`)
 
 - Sonnet termina siempre con `responder` (1 a 4 mensajes) o `escalar` (motivo para el grupo). Lo que no

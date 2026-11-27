@@ -327,10 +327,19 @@ const COTIZAR = {
         ? `${r.bolsones} ${r.bolsones === 1 ? 'bolsón' : 'bolsones'} (${r.bolsas} bolsas de 40 kg)`
         : `${r.bolsas} bolsas (1 bolsa rinde cerca de 1 m² a 3 cm)`
       : `${decimalComoTexto(r.cantidad)} ${r.unidad === 'm2' ? 'm²' : r.cantidad === '1' ? unidadTexto(r.unidad) : PLURAL[r.unidad] || r.unidad}`;
+    // La línea 📦 ya escrita (27/11/2026: Sonnet escribía "Son 1 bolsas" y seis formatos distintos para una bolsa).
+    const lineaCantidad = esGranza
+      ? r.bolsones !== undefined
+        ? `📦 ${r.bolsones} ${r.bolsones === 1 ? 'bolsón' : 'bolsones'} (${r.bolsas} bolsas de 40 kg)`
+        : Number(r.bolsas) === 1
+          ? '📦 1 bolsa de 40 kg (cubre 1 m² a 3 cm)'
+          : `📦 Son ${r.bolsas} bolsas de 40 kg (cada una cubre 1 m² a 3 cm)`
+      : null;
     const out = {
       ok: true,
       producto: producto.nombre,
       cantidad: cantidadTexto,
+      ...(lineaCantidad ? { linea_cantidad: lineaCantidad } : {}),
       ...(r.m2Cubiertos !== undefined && !esGranza ? { m2_que_cubre: `${decimalComoTexto(r.m2Cubiertos)} m²` } : {}),
       factura: factura ? 'CON factura (IVA 21 % incluido en los totales)' : 'no pidió factura: no la menciones ni la ofrezcas',
       ...(ficha.pasaElUmbralDePagarEnPartes(totalCentavos) ? { compra_grande: AVISO_COMPRA_GRANDE } : {}),
@@ -461,24 +470,31 @@ const VOLVER_A_PREGUNTAR = {
 // ---------------------------------------------------------------------------
 
 /**
- * Costo del envío por pedido (Fran, 17/11/2026), en centavos: Neuquén capital $35.000; el Alto Valle cercano $45.000.
- * Una localidad que no está en las listas escala (con el motivo de antes): que Erasmo no le diga $45.000 a Bariloche.
+ * Costo del envío por pedido, en centavos. Fran, 17/11/2026: Neuquén capital $35.000; el Alto Valle cercano $45.000.
+ * Tomás, 27/11/2026: Centenario y Cipolletti $40.000; General Roca (y Cervantes) "depende de la cantidad": escala con
+ * el motivo armado. Una localidad que no está en las listas escala como "envío fuera de zona": el código le manda al
+ * cliente que lo consultamos con algún transporte (index.js, AVISO_FUERA_DE_ZONA).
  */
 const ENVIO_CAPITAL_CENTAVOS = 3500000;
 const ENVIO_CERCA_CENTAVOS = 4500000;
+const ENVIO_40_CENTAVOS = 4000000;
 const normalLocalidad = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const LOCALIDADES_CAPITAL = ['neuquen', 'neuquen capital', 'nqn', 'nqn capital', 'capital', 'neuquen ciudad', 'ciudad de neuquen'];
+const LOCALIDADES_40 = ['centenario', 'cipolletti', 'cipoletti', 'cipolleti', 'cipo'];
 const LOCALIDADES_CERCA = [
-  'plottier', 'centenario', 'cipolletti', 'cipo', 'senillosa', 'vista alegre', 'vista alegre norte', 'vista alegre sur',
-  'cinco saltos', 'fernandez oro', 'allen', 'balsa las perlas', 'las perlas', 'contralmirante cordero', 'barda del medio',
+  'plottier', 'senillosa', 'vista alegre', 'vista alegre norte', 'vista alegre sur',
+  'cinco saltos', 'fernandez oro', 'f oro', 'fdez oro', 'oro', 'allen', 'balsa las perlas', 'las perlas', 'contralmirante cordero', 'barda del medio',
 ];
+const LOCALIDADES_SEGUN_CANTIDAD = ['general roca', 'gral roca', 'roca', 'cervantes'];
 
-/** La zona de una localidad: 'capital', 'cerca' o null (no la conocemos: escala). */
+/** La zona de una localidad: 'capital', '40', 'cerca', 'segun_cantidad' o null (fuera de la zona de reparto). */
 function zonaDeEnvio(localidad) {
-  const l = normalLocalidad(localidad).replace(/^(en|a|para) /, '');
+  const l = normalLocalidad(localidad).replace(/^(en|a|para|de) /, '').replace(/ (rio negro|rn|neuquen|nqn)$/, '');
   if (!l) return null;
   if (LOCALIDADES_CAPITAL.includes(l)) return 'capital';
+  if (LOCALIDADES_40.includes(l)) return '40';
   if (LOCALIDADES_CERCA.includes(l)) return 'cerca';
+  if (LOCALIDADES_SEGUN_CANTIDAD.includes(l)) return 'segun_cantidad';
   return null;
 }
 
@@ -497,11 +513,18 @@ const COTIZAR_ENVIO = {
     if (!zona) {
       return {
         error:
-        'Esa localidad no está en la zona de reparto que conozco: escalá con el motivo "pide envío a [localidad], [producto] ' +
-          '[cantidad] → sugerido $45.000" (el monto es solo para el grupo: no se lo digas al cliente).',
+          'Esa localidad está fuera de la zona de reparto: no le digas nada vos, escalá con el motivo que empiece EXACTO así: ' +
+          '"envío fuera de zona: [localidad], [producto] [cantidad]". El código le avisa al cliente que lo consultamos con algún transporte.',
       };
     }
-    const envioCentavos = zona === 'capital' ? ENVIO_CAPITAL_CENTAVOS : ENVIO_CERCA_CENTAVOS;
+    if (zona === 'segun_cantidad') {
+      return {
+        error:
+          'A esa localidad llegamos, pero el envío depende de la cantidad y lo arma una persona: escalá con el motivo ' +
+          '"pide envío a [localidad], [producto] [cantidad]: el envío depende de la cantidad". No le digas ningún monto.',
+      };
+    }
+    const envioCentavos = zona === 'capital' ? ENVIO_CAPITAL_CENTAVOS : zona === '40' ? ENVIO_40_CENTAVOS : ENVIO_CERCA_CENTAVOS;
     turno.montos.push(pesosEnteros(envioCentavos));
     const out = { ok: true, localidad: String(i.localidad).trim(), envio: cotizador.formatearPesos(envioCentavos) };
     // Lo último cotizado: el de este turno o el de la ficha del chat.
@@ -526,7 +549,91 @@ const COTIZAR_ENVIO = {
   },
 };
 
-const HERRAMIENTAS = [BUSCAR_PRODUCTOS, COTIZAR, COTIZAR_ENVIO, MANDAR_CATALOGO, AGENDAR_SEGUIMIENTO, VOLVER_A_PREGUNTAR];
+
+// ---------------------------------------------------------------------------
+// cotizar_tela_antimaleza (Tomás, 27/11/2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * La tela antimaleza (Tomás, 27/11/2026): viene de 1,50 m de ancho y se vende por metro lineal, a $6.000 el metro
+ * (efectivo o transferencia). No está en el panel: el precio vive acá, como la granza. Sin precio con tarjeta ni con
+ * factura todavía: esos casos escalan.
+ * Cuántos metros: si el cliente da metros lineales, esos; si da m², redondeo para arriba de m² / 1,5; con largo y ancho,
+ * la menor de las dos formas de tender los paños de 1,50 (a lo largo o a lo ancho), redondeada al metro para arriba.
+ */
+const TELA_ANCHO_CENTESIMOS = 150n;
+const TELA_METRO_CENTAVOS = 600000;
+const TELA_METROS_MAXIMO = 300;
+
+/** Entero para arriba de a / b (BigInt positivos). */
+const techo = (a, b) => (a + b - 1n) / b;
+
+/** Metros lineales de tela para cubrir largo × ancho (en centésimos de metro), o null. */
+function metrosDeTela({ metros, m2, largo, ancho }) {
+  if (metros !== undefined && metros !== null && String(metros).trim() !== '') {
+    const c = aCentesimos(metros);
+    return c === null || c <= 0n ? null : Number(techo(c, 100n));
+  }
+  if (m2 !== undefined && m2 !== null && String(m2).trim() !== '') {
+    const c = aCentesimos(m2); // centésimos de m²
+    return c === null || c <= 0n ? null : Number(techo(c, TELA_ANCHO_CENTESIMOS));
+  }
+  const l = aCentesimos(largo);
+  const a = aCentesimos(ancho);
+  if (l === null || a === null || l <= 0n || a <= 0n) return null;
+  // Paños a lo largo: ceil(ancho / 1,50) paños de `largo` metros; o al revés. Metros enteros para arriba.
+  const pañosA = techo(a, TELA_ANCHO_CENTESIMOS);
+  const pañosL = techo(l, TELA_ANCHO_CENTESIMOS);
+  const op1 = techo(pañosA * l, 100n);
+  const op2 = techo(pañosL * a, 100n);
+  return Number(op1 < op2 ? op1 : op2);
+}
+
+const COTIZAR_TELA = {
+  definicion: {
+    name: 'cotizar_tela_antimaleza',
+    description:
+      'El total de la tela antimaleza (malla, manta, geotextil): viene de 1,50 m de ancho y se vende por metro lineal. ' +
+      'Pasá UNA forma: metros (lineales, si el cliente los dice), m2, o largo y ancho del lugar en metros. Devuelve cuántos ' +
+      'metros lineales son y el total en efectivo o transferencia. Con tarjeta o con factura no se cotiza: escalá.',
+    input_schema: objeto({
+      metros: { type: 'string', description: 'Metros lineales de tela, tal como los dijo el cliente.' },
+      m2: { type: 'string', description: 'Los m² a cubrir.' },
+      largo: { type: 'string', description: 'Largo del lugar, en metros.' },
+      ancho: { type: 'string', description: 'Ancho del lugar, en metros.' },
+      forma_pago: { type: 'string', enum: ['efectivo', 'transferencia', 'tarjeta'] },
+      con_factura: { type: 'boolean' },
+    }),
+  },
+  async correr(input, turno) {
+    const i = input || {};
+    const hay = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+    const formas = [hay(i.metros), hay(i.m2), hay(i.largo) || hay(i.ancho)].filter(Boolean).length;
+    if (formas === 0) return { error: 'Falta la medida: pedile los m² (o el largo y el ancho, o los metros de tela) y volvé a llamar.' };
+    if (formas > 1) return { error: 'Pasá una sola medida: metros, m², o largo y ancho.' };
+    if (i.forma_pago === 'tarjeta') return { error: 'La tela con tarjeta no tiene precio cargado: no digas ningún monto y escalá ("pide tela antimaleza con tarjeta").' };
+    if (esVerdadero(i.con_factura)) return { error: 'La tela con factura no tiene precio cargado: no digas ningún monto y escalá ("pide tela antimaleza con factura").' };
+    if ((hay(i.largo) || hay(i.ancho)) && !(hay(i.largo) && hay(i.ancho))) return { error: 'Largo y ancho: pasá los dos, en metros.' };
+    const metros = metrosDeTela(i);
+    if (!metros) return { error: 'La medida no es válida: pedile que la escriba de nuevo.' };
+    if (metros > TELA_METROS_MAXIMO) return { error: `Más de ${TELA_METROS_MAXIMO} metros de tela: es una obra grande y la ve una persona. Escalá.` };
+    const totalCentavos = metros * TELA_METRO_CENTAVOS;
+    turno.montos.push(pesosEnteros(totalCentavos));
+    turno.montos.push(pesosEnteros(TELA_METRO_CENTAVOS));
+    turno.cotizo = { producto: 'Tela antimaleza', cantidad: String(metros), unidad: metros === 1 ? 'metro' : 'metros', pago: 'efectivo', factura: false, totalCentavos };
+    return {
+      ok: true,
+      producto: 'Tela antimaleza (1,50 m de ancho)',
+      metros_lineales: metros,
+      linea_cantidad: `📦 ${metros === 1 ? '1 metro' : `${metros} metros`} de tela (1,50 m de ancho)`,
+      total_efectivo_o_transferencia: cotizador.formatearPesos(totalCentavos),
+      precio_del_metro: cotizador.formatearPesos(TELA_METRO_CENTAVOS),
+      aviso: 'Pasá el total en efectivo o transferencia (el precio del metro solo si lo pide). No sumes la granza vos: si lleva las dos cosas, pasá cada total por separado.',
+    };
+  },
+};
+
+const HERRAMIENTAS = [BUSCAR_PRODUCTOS, COTIZAR, COTIZAR_TELA, COTIZAR_ENVIO, MANDAR_CATALOGO, AGENDAR_SEGUIMIENTO, VOLVER_A_PREGUNTAR];
 
 module.exports = {
   HERRAMIENTAS,
@@ -539,4 +646,5 @@ module.exports = {
   SEGUIMIENTO_MAX_DIAS,
   RECONTACTO_MIN,
   zonaDeEnvio,
+  metrosDeTela,
 };

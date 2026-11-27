@@ -10,7 +10,7 @@
  * tool_use de `responder`, `escalar` o las herramientas de datos), pasada por el bot de verdad (index.js
  * `procesar`, con Evolution de mentira). Se revisan dos cosas:
  *   1. lo propio de cada caso (escala, sale tal cosa, no sale nada). Al escalar, al cliente le llega solo el
- *      mensaje fijo del código, "Enseguida te respondemos." (Tomás y Fran, 16/11/2026);
+ *      mensaje fijo del código, "Ya lo vemos! 😊 Enseguida te respondemos." (Tomás y Fran, 16/11/2026);
  *   2. las REGLAS GLOBALES, en toda respuesta: como mucho 4 mensajes por tanda, cada uno de hasta 300
  *      caracteres, ningún monto que no haya devuelto una herramienta en esa tanda (09/11/2026: antes era
  *      ninguno), y nunca la promesa de que otra persona lo va a contactar.
@@ -29,7 +29,7 @@ const enDias = (n) => new Date(Date.now() + n * 86400000 - 3 * 3600000).toISOStr
 
 const VERBOSO = process.argv.includes('-v');
 // Lo único que recibe el cliente cuando Erasmo le pasa el chat al equipo. El texto exacto, escrito a mano.
-const AVISO_ESCALADO = 'Enseguida te respondemos.';
+const AVISO_ESCALADO = 'Ya lo vemos! 😊 Enseguida te respondemos.';
 /** Al escalar: ¿le llegó solo el mensaje fijo, una vez? Devuelve el problema o null. */
 const soloElAviso = (cliente) => (cliente.length === 1 && cliente[0] === AVISO_ESCALADO ? null : `le llegó ${JSON.stringify(cliente)}`);
 const MIN = 60 * 1000;
@@ -89,14 +89,14 @@ const CASOS = [
     chequeo: ({ cliente, pedidos }) => (cliente.join() !== 'Te sale $240.000.' ? `salió ${JSON.stringify(cliente)}` : pedidos !== 3 ? `hubo ${pedidos} pedidos` : null),
   },
   {
-    nombre: 'un producto que no está en la lista: cotizar da error y escala, el cliente solo recibe "Enseguida te respondemos."',
+    nombre: 'un producto que no está en la lista: cotizar da error y escala, el cliente solo recibe "Ya lo vemos! 😊 Enseguida te respondemos."',
     pasos: [{ c: 'cuanto sale el marmol de carrara 4 m2?' }],
     sonnet: [[sonnet.usar('cotizar', { producto: 'Mármol de Carrara', m2: '4' })], sonnet.escala('pide mármol de Carrara, no está en la lista')],
     chequeo: ({ cliente, grupo, s }) =>
       soloElAviso(cliente) || (!grupo.some((t) => /🔕/.test(t) && /Carrara/.test(t)) ? 'no avisó al grupo' : !s.escalado ? 'no quedó escalado' : null),
   },
   {
-    nombre: 'pide envío: escala con el dato (al cliente solo "Enseguida te respondemos.", una vez; 🔕 al grupo con el motivo)',
+    nombre: 'pide envío: escala con el dato (al cliente solo "Ya lo vemos! 😊 Enseguida te respondemos.", una vez; 🔕 al grupo con el motivo)',
     pasos: [{ c: 'hacen envios a plottier? son 12 m2 de granza roja' }, { c: 'hola??' }],
     sonnet: [sonnet.escala('pide envío a Plottier, granza roja 12 m²')],
     chequeo: ({ cliente, grupo, s, pedidos }) =>
@@ -144,7 +144,7 @@ const CASOS = [
     chequeo: ({ cliente, pedidos }) => (pedidos !== 2 ? `hubo ${pedidos} pedidos` : cliente.join() !== 'te cuento: es piedra natural de la zona' ? `salió ${JSON.stringify(cliente)}` : null),
   },
   {
-    nombre: 'un monto inventado (sin cotizar): frena dos veces y escala, no sale ningún monto (solo "Enseguida te respondemos.")',
+    nombre: 'un monto inventado (sin cotizar): frena dos veces y escala, no sale ningún monto (solo "Ya lo vemos! 😊 Enseguida te respondemos.")',
     pasos: [{ c: 'cuanto sale la bolsa de granza?' }],
     sonnet: [sonnet.responde(['la bolsa sale $8.500']), sonnet.responde(['sale 8500 la bolsa'])],
     chequeo: ({ cliente, grupo }) => soloElAviso(cliente) || (!grupo.some((t) => /guardia: .*monto/.test(t)) ? 'no escaló por la guardia' : null),
@@ -202,7 +202,7 @@ const CASOS = [
     chequeo: ({ cliente }) => (cliente.join() !== 'Con tarjeta, en un pago, te queda en $304.000.' ? `salió ${JSON.stringify(cliente)}` : null),
   },
   {
-    nombre: 'confirma que paga con tarjeta: escala con "¿ya está el posnet?" (al cliente le llega el precio y después solo "Enseguida te respondemos.")',
+    nombre: 'confirma que paga con tarjeta: escala con "¿ya está el posnet?" (al cliente le llega el precio y después solo "Ya lo vemos! 😊 Enseguida te respondemos.")',
     pasos: [{ c: 'y con tarjeta cuanto sale la granza roja para 10 m2?' }, { c: 'dale, con tarjeta' }],
     sonnet: [
       [sonnet.usar('cotizar', { producto: 'Granza roja', m2: '10', forma_pago: 'tarjeta' })],
@@ -225,7 +225,7 @@ const CASOS = [
     chequeo: ({ cliente, grupo, s }) => (cliente.join() !== 'Sí, entregamos. A qué localidad sería?' ? `salió ${JSON.stringify(cliente)}` : grupo.length || s.escalado ? 'escaló antes de saber la localidad' : null),
   },
   {
-    nombre: 'envío a Plottier: escala con el motivo armado y el sugerido de $45.000 (el monto del motivo no frena; al cliente solo "Enseguida te respondemos.")',
+    nombre: 'envío a Plottier: escala con el motivo armado y el sugerido de $45.000 (el monto del motivo no frena; al cliente solo "Ya lo vemos! 😊 Enseguida te respondemos.")',
     pasos: [{ c: 'es para plottier, me lo llevan? 12 m2 de granza roja' }],
     sonnet: [sonnet.escala('pide envío a Plottier, granza roja 12 m² → sugerido $45.000')],
     chequeo: ({ cliente, grupo, s }) =>

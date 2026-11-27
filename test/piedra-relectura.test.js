@@ -2,7 +2,7 @@
 /**
  * Tres cambios del 23/11/2026 (Tomás, tras revisar cómo contestó Erasmo del 18 al 20/11):
  *
- *   1. "Enseguida te respondemos." relee los últimos mensajes del chat en Evolution (mínimo 10) justo antes de salir y
+ *   1. "Ya lo vemos! 😊 Enseguida te respondemos." relee los últimos mensajes del chat en Evolution (mínimo 10) justo antes de salir y
  *      NO sale si ya escribió una persona de la cuenta, si lo último del cliente es un cierre ("gracias", "genial"),
  *      si el aviso ya está en esos mensajes o si no se puede releer el chat. El grupo recibe su aviso igual.
  *   2. Un cierre del cliente ("Gracias!") después de la despedida no escala ni calla el chat: nadie contesta y nadie
@@ -20,7 +20,7 @@ const path = require('path');
 const p = require('./piedra-ayuda')({ CEREBRO_MODO: 'todos' });
 const { bot, config, sonnet, aClientes, alGrupo, mensaje, propio, state, jid, eventos, check, evolution } = p;
 
-const AVISO_ESCALADO = 'Enseguida te respondemos.';
+const AVISO_ESCALADO = 'Ya lo vemos! 😊 Enseguida te respondemos.';
 const MIN = 60 * 1000;
 let n = 800;
 const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
@@ -49,7 +49,7 @@ async function conEvolution(registros, fn) {
 }
 
 (async () => {
-  console.log('\n"Enseguida te respondemos." relee el chat antes de salir\n');
+  console.log('\n"Ya lo vemos! 😊 Enseguida te respondemos." relee el chat antes de salir\n');
 
   await check('relee en Evolution al menos 10 mensajes y, sin nada raro, el aviso sale', async () => {
     const num = nuevo();
@@ -123,7 +123,7 @@ async function conEvolution(registros, fn) {
       }
     );
     assert.strictEqual(alGrupo.length, 1);
-    assert.deepStrictEqual(aClientes, [], 'repitió "Enseguida te respondemos." con el aviso a la vista');
+    assert.deepStrictEqual(aClientes, [], 'repitió "Ya lo vemos! 😊 Enseguida te respondemos." con el aviso a la vista');
   });
 
   await check('si no se puede releer el chat, el aviso no sale (sin poder verificar, no se le escribe)', async () => {

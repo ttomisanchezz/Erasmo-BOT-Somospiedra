@@ -16,7 +16,9 @@ const PALABRAS_DE_CIERRE = new Set(
   (
     'dale ok oki okis okey okay oka bueno buenisimo listo joya perfecto genial barbaro gracias mil milones muchas ' +
     'muchisimas de nada a vos igualmente si sisi re rey bro amigo amigon capo crack genio hermano abrazo abrazos ' +
-    'buena buen semana finde dia tarde noche tranqui ah va por la atencion todo bien y'
+    'buena buen semana finde dia tarde noche tranqui ah va por la atencion todo bien y ' +
+    // 27/11/2026: "Ok gracias por su atencion.", "Sisi no hay drama", "Dela muchas gracias" escalaban.
+    'su tu dela amable muy saludos bendiciones gracia graci'
   ).split(' ')
 );
 function esCierre(texto) {
@@ -25,6 +27,9 @@ function esCierre(texto) {
     .toLowerCase()
     .replace(/[^a-zñ\s]/g, ' ')
     .replace(/([a-zñ])\1+/g, '$1')
+    // Frases enteras que también cierran (27/11/2026): "no hay drama", "no hay problema", "lo tengo en cuenta".
+    .replace(/\bno hay (drama|problema)\b/g, ' ')
+    .replace(/\b(lo|los|la|las) (tengo|tenemos) en cuenta\b/g, ' ')
     .trim();
   if (!t) return true; // solo emojis o signos
   const palabras = t.split(/\s+/);

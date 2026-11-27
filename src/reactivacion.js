@@ -206,6 +206,20 @@ function sigueIgual(lec, esperada) {
 let barriendo = false;
 
 /**
+ * ¿El chat ya está en plena compra? (Tomás, 27/11/2026: al chat de un cliente con alias, seña y precio negociado le
+ * llegó "Pudiste avanzar?"). Si en lo leído la cuenta pasó un alias/CBU/CVU o el cliente dijo que transfirió, pagó o
+ * señó, no se reactiva nunca: lo sigue una persona.
+ */
+const PLENA_COMPRA_CUENTA = /\b(alias|cbu|cvu)\b|jesuss\.galicia/i;
+const PLENA_COMPRA_CLIENTE = /(^|[^a-zñáéíóú])(transfer[ií]|ya (te )?(pagu[eé]|deposit[eé])|te (hice|mand[eé]) (la )?transferencia|comprobante|señ[eé]|dej[eé] (la )?seña)(?![a-zñáéíóú])/i;
+function enPlenaCompra(lineas) {
+  return (Array.isArray(lineas) ? lineas : []).some((l) => {
+    const t = String((l && l.texto) || '');
+    return l && l.quien === 'cliente' ? PLENA_COMPRA_CLIENTE.test(t) : PLENA_COMPRA_CUENTA.test(t);
+  });
+}
+
+/**
  * El barrido (cada 15 minutos, index.js). Devuelve { enviados, motivo? }. Nunca tira.
  *   frenoGeneral()    por qué no se puede mandar nada ahora (apagado, escucha, borrador, modo), o null;
  *   frenoDeChat(id)   por qué no a ESTE chat (candados de siempre), o null;
@@ -247,6 +261,11 @@ async function revisar({ ahora = Date.now(), frenoGeneral = () => null, frenoDeC
         continue;
       }
       if (!sigueIgual(lec, c.ultimaCuenta)) continue; // alguien escribió algo nuevo: el estado se pone al día y vuelve a evaluarse
+      if (enPlenaCompra(lec.lineas)) {
+        anotar(c.chatId, { descartado: { motivo: 'en plena compra (alias o transferencia en el chat)', ts: reloj() } });
+        console.log(`[reactivacion] ${c.chatId}: está en plena compra, no lo reactivo`);
+        continue;
+      }
       const d = await decidir({ chatId: c.chatId, lineas: lec.lineas, nombre: c.nombre, ahora: reloj() });
       if (d.error) {
         console.warn(`[reactivacion] ${c.chatId}: Sonnet no pudo decidir (${cerebro.motivoCorto(d.error)}): se reintenta`);
@@ -331,6 +350,7 @@ async function armarPrueba({ ahora = Date.now(), frenoDeChat = () => null, freno
     const ultima = lec.lineas[lec.lineas.length - 1];
     if (ultima && ultima.quien === 'cliente') return { ...fila, veredicto: 'NO', motivo: 'el cliente ya contestó (lo vi en Evolution)' };
     if (!sigueIgual(lec, c.ultimaCuenta)) return { ...fila, veredicto: 'NO', motivo: 'cambió algo en el chat desde el estado guardado' };
+    if (enPlenaCompra(lec.lineas)) return { ...fila, veredicto: 'NO', motivo: 'en plena compra (alias o transferencia en el chat)' };
     const d = await decidir({ chatId: c.chatId, lineas: lec.lineas, nombre: c.nombre, ahora });
     if (d.error) return { ...fila, veredicto: 'NO', motivo: `Sonnet no pudo decidir (${cerebro.motivoCorto(d.error)})` };
     if (!d.mandar) return { ...fila, veredicto: 'NO', motivo: `Sonnet: no mandar (${d.motivo})`, usd: d.usd };
@@ -376,6 +396,7 @@ function reiniciarParaPruebas() {
 }
 
 module.exports = {
+  enPlenaCompra,
   comando,
   candidatos,
   revisar,

@@ -396,6 +396,9 @@ function caracterRaro(texto) {
   return `${cual} en "${t.slice(Math.max(0, i - 12), i + 12).replace(CARACTERES_RAROS, '·')}"`;
 }
 
+/** "Preguntá por Erasmo", "consultá por Erasmo", "buscá a Erasmo" (sobre el texto sin tildes). */
+const POR_ERASMO = /\b(pregunt|consult|busc|ped)\w*\s+(por|a)\s+erasmo\b/i;
+
 /**
  * Lo que contestaría, revisado antes de que pueda salir. Cada mensaje pasa por `sinMarcasDeIA` y:
  *   - como mucho 4 mensajes: si vienen más, del cuarto en adelante van juntos en el cuarto, separados por
@@ -436,6 +439,8 @@ function revisarSalida(mensajes, montos = [], { catalogo = false } = {}) {
     const vuelve = sin.match(promesas.PROMESA_DE_CONTACTO);
     if (vuelve) problemas.push(`promete volver a contactarlo: "${vuelve[0]}"`);
     if (TE_FALTA.test(sin)) problemas.push('le dice cuánto le falta ("te falta")');
+    // Tomás, 27/11/2026: en el local se pregunta por Franco o Jesús, nunca por Erasmo (salió "preguntá por Erasmo" el 21/11).
+    if (POR_ERASMO.test(sin)) problemas.push('le dice que pregunte por Erasmo: en el local se pregunta por Franco o Jesús');
     const despues = sin.match(MANDA_DESPUES);
     if (despues) problemas.push(`promete mandar algo después: "${despues[0]}"`);
     const interno = nombraAlgoInterno(m);
@@ -698,7 +703,10 @@ function armarCuerpo(messages, { extras = [] } = {}) {
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Un pedido a la API. Un reintento ante 429, 5xx o error de red; el timeout no se reintenta. Tira con el motivo. */
+/**
+ * Un pedido a la API. Un reintento ante 429, 5xx, error de red o timeout (el timeout se reintenta desde el 27/11/2026:
+ * 33 "sonnet-no-pudo" del 18 al 27/11, casi todos timeouts, y esos clientes quedaban sin respuesta). Tira con el motivo.
+ */
 async function llamarApi(cuerpo, intento = 0) {
   const ctrl = new AbortController();
   const reloj = setTimeout(() => ctrl.abort(), config.cerebro.timeoutMs);
@@ -712,7 +720,13 @@ async function llamarApi(cuerpo, intento = 0) {
         signal: ctrl.signal,
       });
     } catch (e) {
-      if (e && e.name === 'AbortError') throw new Error(`Anthropic no respondió en ${config.cerebro.timeoutMs / 1000}s`);
+      if (e && e.name === 'AbortError') {
+        if (intento < 1) {
+          clearTimeout(reloj);
+          return llamarApi(cuerpo, intento + 1);
+        }
+        throw new Error(`Anthropic no respondió en ${config.cerebro.timeoutMs / 1000}s`);
+      }
       // Error de red ("fetch failed": DNS, conexión cortada, TLS): se reintenta una vez, como un 5xx. El
       // mensaje lleva la causa (ENOTFOUND, ECONNRESET…) para saber qué pasó.
       const causa = e && e.cause && (e.cause.code || e.cause.message);

@@ -349,9 +349,43 @@ const totalesDe = (r) => r.totales.map((t) => t.total);
     assert.strictEqual((await por('agendar_seguimiento').correr({ fecha: enDias(180), motivo: 'x' }, turno())).ok, true);
   });
 
+
+  await check('granza: la línea 📦 sale escrita por el código (nunca "Son 1 bolsas", 27/11)', async () => {
+    assert.strictEqual((await por('cotizar').correr({ producto: 'Granza gris Tandil', cantidad: 1 }, turno())).linea_cantidad, '📦 1 bolsa de 40 kg (cubre 1 m² a 3 cm)');
+    assert.strictEqual((await por('cotizar').correr({ producto: 'Granza gris Tandil', m2: '1' }, turno())).linea_cantidad, '📦 1 bolsa de 40 kg (cubre 1 m² a 3 cm)');
+    assert.strictEqual((await por('cotizar').correr({ producto: 'Granza gris Tandil', m2: '12' }, turno())).linea_cantidad, '📦 Son 12 bolsas de 40 kg (cada una cubre 1 m² a 3 cm)');
+    assert.strictEqual((await por('cotizar').correr({ producto: 'Granza gris Tandil', bolsones: 2 }, turno())).linea_cantidad, '📦 2 bolsones (40 bolsas de 40 kg)');
+  });
+  console.log('\ncotizar_tela_antimaleza (27/11)');
+  const tela = herr.HERRAMIENTAS.find((h) => h.definicion.name === 'cotizar_tela_antimaleza');
+  const tTela = () => ({ montos: [], acciones: {}, cotizo: null, chatId: null, enVivo: true, ahora: Date.now() });
+  await check('m²: redondeo para arriba de m² / 1,50 a $6.000 el metro (20 m² = 14 metros = $84.000)', async () => {
+    const t = tTela();
+    const r = await tela.correr({ m2: '20' }, t);
+    assert.strictEqual(r.metros_lineales, 14);
+    assert.strictEqual(r.total_efectivo_o_transferencia, '$84.000');
+    assert.strictEqual(r.linea_cantidad, '📦 14 metros de tela (1,50 m de ancho)');
+    assert.deepStrictEqual(t.montos, [84000, 6000]);
+    assert.strictEqual(t.cotizo.totalCentavos, 8400000);
+  });
+  await check('metros lineales: esos; largo y ancho: la menor forma de tender los paños de 1,50', async () => {
+    assert.strictEqual((await tela.correr({ metros: '3' }, tTela())).metros_lineales, 3);
+    assert.strictEqual((await tela.correr({ metros: '2,5' }, tTela())).metros_lineales, 3);
+    assert.strictEqual((await tela.correr({ largo: '7', ancho: '1,50' }, tTela())).metros_lineales, 7);
+    assert.strictEqual((await tela.correr({ largo: '4', ancho: '6' }, tTela())).metros_lineales, 16);
+    assert.strictEqual((await tela.correr({ largo: '1', ancho: '1' }, tTela())).linea_cantidad, '📦 1 metro de tela (1,50 m de ancho)');
+  });
+  await check('tela: con tarjeta o factura, sin medida, dos medidas o medida rara: error sin montos', async () => {
+    for (const inp of [{ m2: '20', forma_pago: 'tarjeta' }, { m2: '20', con_factura: true }, {}, { m2: '5', metros: '3' }, { m2: 'mucho' }, { largo: '4' }, { metros: '400' }]) {
+      const t = tTela();
+      const r = await tela.correr(inp, t);
+      assert.ok(r.error, JSON.stringify(inp));
+      assert.deepStrictEqual(t.montos, [], JSON.stringify(inp));
+    }
+  });
   console.log('\nlas definiciones');
   await check('van a la API con nombre, descripción y schema; ninguna promete nada en la descripción al cliente', async () => {
-    assert.deepStrictEqual(herr.HERRAMIENTAS.map((h) => h.definicion.name), ['buscar_productos', 'cotizar', 'cotizar_envio', 'mandar_catalogo', 'agendar_seguimiento', 'volver_a_preguntar']);
+    assert.deepStrictEqual(herr.HERRAMIENTAS.map((h) => h.definicion.name), ['buscar_productos', 'cotizar', 'cotizar_tela_antimaleza', 'cotizar_envio', 'mandar_catalogo', 'agendar_seguimiento', 'volver_a_preguntar']);
     for (const h of herr.HERRAMIENTAS) {
       assert.ok(h.definicion.description.length > 40);
       assert.strictEqual(h.definicion.input_schema.type, 'object');

@@ -8,7 +8,7 @@
  *   3. el escalado callado y su recordatorio al grupo;
  *   4. escucha, borrador y listas: no sale nada a quien no corresponde;
  *   5. #apagar / #prender;
- *   6. "Enseguida te respondemos." (Tomás y Fran, 16/11/2026): el único mensaje que el código le manda al cliente
+ *   6. "Ya lo vemos! 😊 Enseguida te respondemos." (Tomás y Fran, 16/11/2026): el único mensaje que el código le manda al cliente
  *      al escalar, una vez por escalado y con los candados de siempre.
  *
  *   node test/piedra-control.test.js
@@ -19,7 +19,7 @@ const { bot, config, sonnet, aClientes, alGrupo, mensaje, propio, enElGrupo, sta
 const control = require('../src/control');
 
 // El texto exacto que decidieron Tomás y Fran (16/11/2026). Escrito a mano, a propósito.
-const AVISO_ESCALADO = 'Enseguida te respondemos.';
+const AVISO_ESCALADO = 'Ya lo vemos! 😊 Enseguida te respondemos.';
 
 let n = 500;
 const nuevo = () => `54900000${String(++n).padStart(5, '0')}`;
@@ -174,9 +174,9 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.strictEqual(state.todos()[jid(num)].escalado, false);
   });
 
-  console.log('\n"Enseguida te respondemos." al escalar (16/11/2026)\n');
+  console.log('\n"Ya lo vemos! 😊 Enseguida te respondemos." al escalar (16/11/2026)\n');
 
-  await check('el eco de "Enseguida te respondemos." no cuenta como una persona: el chat sigue escalado y no entra al historial', async () => {
+  await check('el eco de "Ya lo vemos! 😊 Enseguida te respondemos." no cuenta como una persona: el chat sigue escalado y no entra al historial', async () => {
     const num = nuevo();
     sonnet.guion(sonnet.escala('pide envío a Plottier'));
     await bot.procesar(mensaje(num, 'hacen envios a plottier?'));
@@ -355,7 +355,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.strictEqual(estabaEscalado, true, 'el caso no prueba nada: el #sigue no llegó con el chat escalado');
     assert.strictEqual(alGrupo.length, 1, 'el 🔕 tiene que haber salido igual');
     assert.strictEqual(state.todos()[jid(num)].escalado, false, 'el #sigue no reactivó el chat');
-    assert.deepStrictEqual(aClientes, [], 'le dijo "Enseguida te respondemos." con el chat ya reactivado');
+    assert.deepStrictEqual(aClientes, [], 'le dijo "Ya lo vemos! 😊 Enseguida te respondemos." con el chat ya reactivado');
   });
 
   // Dos candados: el de index.js (el que prueba este caso: el Evolution de mentira no tiene ninguno) y, atrás, el
@@ -444,7 +444,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.ok(alGrupo.some((t) => /BORRADOR/.test(t) && t.includes('hola otro')));
   });
 
-  await check('escalar en borrador: al cliente nada; "Enseguida te respondemos." va al grupo marcado BORRADOR', async () => {
+  await check('escalar en borrador: al cliente nada; "Ya lo vemos! 😊 Enseguida te respondemos." va al grupo marcado BORRADOR', async () => {
     const num = nuevo();
     config.modoBorrador = true;
     try {
@@ -457,7 +457,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.strictEqual(alGrupo.length, 1);
     assert.match(alGrupo[0], /🔕 SIN RESPUESTA/);
     assert.match(alGrupo[0], /pide envío a Plottier/);
-    assert.match(alGrupo[0], /— BORRADOR, no se envió —\nEnseguida te respondemos\.$/);
+    assert.match(alGrupo[0], /— BORRADOR, no se envió —\nYa lo vemos! 😊 Enseguida te respondemos\.$/);
     assert.ok(!state.todos()[jid(num)].escalado, 'en borrador el chat no queda escalado');
     assert.deepStrictEqual(eventos(num, 'entrega'), []);
   });
@@ -490,7 +490,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     }
     assert.deepStrictEqual(aClientes, [{ numero: jid(piloto), texto: AVISO_ESCALADO }]);
     assert.strictEqual(alGrupo.length, 2);
-    assert.match(alGrupo[0], /pide envío a Plottier[\s\S]*— BORRADOR, no se envió —\nEnseguida te respondemos\.$/);
+    assert.match(alGrupo[0], /pide envío a Plottier[\s\S]*— BORRADOR, no se envió —\nYa lo vemos! 😊 Enseguida te respondemos\.$/);
     assert.ok(!/BORRADOR/.test(alGrupo[1]), 'el aviso del piloto dice que fue un borrador');
   });
 
@@ -589,8 +589,8 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     // Hora de Argentina = UTC - 3.
     const a = (h) => Date.UTC(2026, 10, 19, (h + 3) % 24, 30);
     const esperado = {
-      0: 'Te respondemos a primera hora.', 1: null, 4: null, 8: null, 9: AVISO_ESCALADO, 13: AVISO_ESCALADO,
-      19: AVISO_ESCALADO, 20: 'Te respondemos a primera hora.', 23: 'Te respondemos a primera hora.',
+      0: 'Ya lo vemos! 😊 Te respondemos a primera hora.', 1: null, 4: null, 8: null, 9: AVISO_ESCALADO, 13: AVISO_ESCALADO,
+      19: AVISO_ESCALADO, 20: 'Ya lo vemos! 😊 Te respondemos a primera hora.', 23: 'Ya lo vemos! 😊 Te respondemos a primera hora.',
     };
     for (const [h, t] of Object.entries(esperado)) {
       assert.strictEqual(bot.textoDelAvisoDeEscalado(a(Number(h)), cfg), t, `a las ${h}:30`);
@@ -615,7 +615,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     assert.strictEqual(state.todos()[jid(num)].escalado, true, 'el chat no quedó escalado');
   });
 
-  await check('de noche: al cliente le sale "Te respondemos a primera hora."', async () => {
+  await check('de noche: al cliente le sale "Ya lo vemos! 😊 Te respondemos a primera hora."', async () => {
     const num = nuevo();
     const antes = config.avisoEscalado;
     config.avisoEscalado = { sinAvisoDesde: 0, sinAvisoHasta: 0, nocheDesde: 0 };
@@ -625,7 +625,7 @@ async function mientrasSonnetPiensa(enElMedio, correr) {
     } finally {
       config.avisoEscalado = antes;
     }
-    assert.deepStrictEqual(aClientes.map((m) => m.texto), ['Te respondemos a primera hora.']);
+    assert.deepStrictEqual(aClientes.map((m) => m.texto), ['Ya lo vemos! 😊 Te respondemos a primera hora.']);
   });
 
   console.log('\n/salud\n');

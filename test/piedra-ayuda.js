@@ -40,7 +40,7 @@ function preparar(entorno = {}) {
     // cache en la carpeta temporal: un test nunca toca data/precios/ ni sale a Supabase.
     AVISOS_HORA_DESDE: '0',
     AVISOS_HORA_HASTA: '24',
-    // El texto del escalado no depende de la hora en los tests: siempre "Enseguida te respondemos.".
+    // El texto del escalado no depende de la hora en los tests: siempre "Ya lo vemos! 😊 Enseguida te respondemos.".
     ESCALADO_SIN_AVISO_DESDE: '0',
     ESCALADO_SIN_AVISO_HASTA: '0',
     ESCALADO_NOCHE_DESDE: '24',
