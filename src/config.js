@@ -11,6 +11,12 @@ function opt(nombre, porDefecto = '') {
   return process.env[nombre] || porDefecto;
 }
 
+/** Un entero de una variable de entorno entre `min` y `max`; vacío o fuera de rango: el valor por defecto. */
+function enteroEntre(valor, min, max, porDefecto) {
+  const n = parseInt(String(valor == null ? '' : valor).trim(), 10);
+  return Number.isFinite(n) && n >= min && n <= max ? n : porDefecto;
+}
+
 /** Un entero positivo de una variable de entorno; vacía, 0, negativa o que no es un número: el valor por defecto. */
 function enteroPositivo(valor, porDefecto) {
   const n = parseInt(String(valor == null ? '' : valor).trim(), 10);
@@ -193,6 +199,19 @@ module.exports = {
     venceHoras: 6,
     maxMensajes: 150,
     maxCaracteres: 24000,
+    // TANDA DE LA MAÑANA (27/11/2026, Tomás; tandas.js `automatica`): de lunes a sábado, desde las
+    // TANDA_MANANA_HORA:TANDA_MANANA_MINUTO (8:20, después del barrido de las 8) y hasta las 10, Erasmo arma SOLO una tanda
+    // con los chats donde lo último es del cliente de las últimas `ventanaHoras` (72) y los escalados que nadie tomó en
+    // `escaladosHoras` (12), y la MANDA sin #tanda-ok. El resumen va al grupo (sale a las 9 con la cola de avisos).
+    // TANDA_MANANA_ACTIVA=false la apaga.
+    manana: {
+      activa: String(process.env.TANDA_MANANA_ACTIVA || 'true').toLowerCase() === 'true',
+      hora: enteroEntre(process.env.TANDA_MANANA_HORA, 0, 23, 8),
+      minuto: enteroEntre(process.env.TANDA_MANANA_MINUTO, 0, 59, 20),
+      horaHasta: 10,
+      ventanaHoras: 72,
+      escaladosHoras: 12,
+    },
   },
 
   // REACTIVACION de Piedra (18/11/2026, src/reactivacion.js): como mucho 2 mensajes por chat, escritos por el
@@ -239,6 +258,19 @@ module.exports = {
     // SILENCIO_TRAS_HUMANO_MIN desde la persona. Excepción: si la persona prometió algo ("ya te paso la cotización")
     // se espera el silencio entero, para no pisarle el presupuesto.
     reactivarMin: parseInt(process.env.SILENCIO_REACTIVAR_MIN || '20', 10) || 20,
+  },
+
+  // Barrido de pendientes (27/11/2026, Tomás; src/barrido-pendientes.js, copiado de Chiara): cada BARRIDO_MIN (10)
+  // minutos le pide a Evolution lo de las últimas BARRIDO_VENTANA_HORAS (12) y contesta los chats cuyo último mensaje
+  // del cliente el bot nunca vio (cortes, cuelgues, lo que WhatsApp entrega tarde). Completo (72 h) al arrancar y el
+  // primero del día. Solo de BARRIDO_HORA_DESDE a _HASTA (8 a 24, Argentina). BARRIDO_ACTIVO=false lo apaga.
+  barrido: {
+    activo: String(process.env.BARRIDO_ACTIVO || 'true').toLowerCase() === 'true',
+    min: Math.max(1, parseInt(process.env.BARRIDO_MIN || '10', 10) || 10),
+    ventanaHoras: parseFloat(process.env.BARRIDO_VENTANA_HORAS || '12') || 12,
+    maxHoras: 72,
+    horaDesde: enteroEntre(process.env.BARRIDO_HORA_DESDE, 0, 23, 8),
+    horaHasta: enteroEntre(process.env.BARRIDO_HORA_HASTA, 1, 24, 24),
   },
 
   // Mensajes más viejos que esto se descartan sin mirarlos. Es la defensa

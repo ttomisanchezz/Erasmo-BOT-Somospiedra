@@ -645,6 +645,15 @@ function marcarVisto(clave, ahora = Date.now()) {
 }
 
 /**
+ * Barrido de pendientes (27/11/2026, copiado de Chiara): si el webhook ya vio ese mensaje, sin anotarlo ni podar. Solo lectura.
+ */
+function yaVisto(clave, ahora = Date.now()) {
+  const v = interno().vistos;
+  if (!v || typeof v !== 'object' || !Object.prototype.hasOwnProperty.call(v, clave)) return false;
+  return ahora - Number(v[clave]) <= VISTOS_MS;
+}
+
+/**
  * Recordatorios manuales (#recordar), uno por chat, bajo la clave interna.
  *
  * No van dentro del chat a propósito: así `reiniciar` no se lleva un
@@ -907,6 +916,7 @@ module.exports = {
   guardarAhora,
   estadoDanado,
   marcarVisto,
+  yaVisto,
   VISTOS_MS,
   VISTOS_MAX,
   SOLO_LECTURA,

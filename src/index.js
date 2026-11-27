@@ -57,6 +57,7 @@ const avisosCola = require('./avisos-cola');
 const herramientasErasmo = require('./herramientas-erasmo');
 // Tandas de chats sin contestar (#tanda) y reactivación de 2 mensajes (18/11/2026): src/tandas.js, src/reactivacion.js.
 const tandas = require('./tandas');
+const barridoPendientes = require('./barrido-pendientes');
 const reactivacion = require('./reactivacion');
 const lectura = require('./lectura-larga');
 const { motivoQueNoCuenta } = require('./chats-elegibles');
@@ -525,7 +526,7 @@ async function comandoDelGrupo(data) {
   if (inter) await confirmarInterruptor(interruptor.desdeGrupo(inter));
 }
 
-async function procesar(data) {
+async function procesar(data, { recuperado = false } = {}) {
   const chatId = data?.key?.remoteJid;
   if (!chatId) return;
 
@@ -572,8 +573,9 @@ async function procesar(data) {
   // nada (más abajo ya se transcriben audios y se escribe el estado).
   if (evolution.esContactoPersonal(chatId)) return;
 
-  // Al vincular el QR, WhatsApp manda el historial entero: solo interesa lo que pasa de acá en adelante.
-  if (esViejo(data)) return;
+  // Al vincular el QR, WhatsApp manda el historial entero: solo interesa lo que pasa de acá en adelante. Lo que el
+  // barrido de pendientes retoma (no entró por el webhook) viene con `recuperado`: es lo único que se saltea.
+  if (!recuperado && esViejo(data)) return;
 
   // Sin número (@lid): ver chatSinNumero. Va después de esViejo, para que la recarga del historial no avise.
   if (chatId.endsWith('@lid')) {
@@ -1445,11 +1447,11 @@ function frenoGeneralDeEnvio() {
  * chat viejo no recibe con SOLO_CHATS_NUEVOS=true) y que no tenga una tanda en curso (si el cliente escribió, ya lo
  * está atendiendo el flujo de siempre). Se mira antes y otra vez justo antes de cada envío. No lee la red.
  */
-function frenoDeChatMasivo(chatId) {
+function frenoDeChatMasivo(chatId, { escaladosHoras = 0 } = {}) {
   if (evolution.esContactoPersonal(chatId)) return MOTIVO_EXCLUIDO;
   const s = state.todos()[chatId];
   if (!s) return 'el chat ya no existe (¿#reset?)';
-  const noCuenta = motivoQueNoCuenta(chatId, s);
+  const noCuenta = motivoQueNoCuenta(chatId, s, { escaladosHoras });
   if (noCuenta) return noCuenta;
   if (state.humanoActivo(chatId, config.silencioTrasHumanoMin)) return 'escribió alguien de la cuenta hace poco';
   if (!evolution.leLlegaAlCliente(chatId)) return `no le llegaría: ${porQueNoLeLlega()}`;
@@ -1487,10 +1489,13 @@ const clienteEscribioDespues = (chatId, ts) => ((state.todos()[chatId] || {}).hi
 async function mandarChatDeTanda(item, tandaId) {
   const chatId = item.chatId;
   const donde = { origen: 'tanda', tanda: `T${tandaId}` };
+  // La tanda de la mañana retoma escalados que nadie tomó (`retomaEscalado`): para ESE chat el escalado no frena; al salir
+  // el primer mensaje, el escalado queda resuelto (Erasmo lo retomó). Si Sonnet vuelve a escalar, queda escalado como estaba.
+  const opcionesDeFreno = item.retomaEscalado ? { escaladosHoras: config.tandas.manana.escaladosHoras } : {};
   let salieron = 0;
   try {
     return await tandaEnCurso.run({ chatId, generacion: state.generacion(chatId) }, async () => {
-      const freno = frenoDeChatMasivo(chatId) || (await cambioEnElChat(chatId, item.ultimaLinea));
+      const freno = frenoDeChatMasivo(chatId, opcionesDeFreno) || (await cambioEnElChat(chatId, item.ultimaLinea));
       if (freno) return { resultado: 'salteado', motivo: freno };
       const nombre = state.obtener(chatId).nombre || item.nombre || '';
       const sonnet = { modelo: config.cerebro.modelo, reglas: cerebro.REGLAS_HASH, usd: item.usd || 0, herramientas: item.herramientas || [] };
@@ -1517,7 +1522,7 @@ async function mandarChatDeTanda(item, tandaId) {
         await evolution.mostrarEscribiendo(chatId, config.ritmo.entreMensajesMs);
         await dormir(config.ritmo.entreMensajesMs);
         state.comprobarVigente(chatId);
-        corte = frenoDeChatMasivo(chatId) || (clienteEscribioDespues(chatId, item.ultimaLinea.ts) ? 'el cliente escribió en el medio' : null);
+        corte = frenoDeChatMasivo(chatId, opcionesDeFreno) || (clienteEscribioDespues(chatId, item.ultimaLinea.ts) ? 'el cliente escribió en el medio' : null);
         if (corte) break;
         const t = acciones.comoTexto(m);
         const enviado = await enviarAlCliente(chatId, 'texto', t, () => evolution.enviarTexto(chatId, t, 0), acciones.marcasDe(m), donde);
@@ -1526,7 +1531,10 @@ async function mandarChatDeTanda(item, tandaId) {
         anotarEnvio(chatId, enviado);
         if (autoria.llego(enviado)) {
           enviados++;
-          if (enviados === 1) state.actualizar(chatId, { atiendeSonnet: true, atiendeSonnetDesde: Date.now() });
+          if (enviados === 1) {
+            state.actualizar(chatId, { atiendeSonnet: true, atiendeSonnetDesde: Date.now() });
+            if (item.retomaEscalado) control.resolver(chatId, `lo retomó la tanda T${tandaId}`);
+          }
         }
         state.agregarAlHistorial(chatId, 'vendedor', t, autoria.llego(enviado) ? { id: enviado.key.id } : { sinConfirmar: true });
         state.actualizar(chatId, { ultimoBot: Date.now() });
@@ -1893,6 +1901,8 @@ async function datosDeSalud() {
     ultimoMensaje,
     ultimoEntrante,
     duplicadosDescartados,
+    // Barrido de pendientes (27/11/2026): el último barrido, el último completo y el último error.
+    barridoPendientes: barridoPendientes.estado(),
     // Guardián de Evolution: lo último que leyó de la instancia y si hay un corte detectado sin resolver.
     estadoInstancia: guardian.estado().estadoInstancia,
     guardianAvisoActivo: guardian.estado().avisoActivo,
@@ -2356,6 +2366,77 @@ function arrancarChatsViejos(escucha = Date.now(), extra = {}) {
   });
 }
 
+/**
+ * Barrido de pendientes (27/11/2026, copiado de Chiara: src/barrido-pendientes.js). Retoma los mensajes de clientes que
+ * nunca entraron por el webhook. Corre solo cuando el bot arranca de verdad (no al requerir este archivo).
+ */
+function correrBarrido(extra = {}) {
+  return barridoPendientes.barrer({
+    buscar: (q) => evolution.buscarMensajes(q),
+    procesar,
+    historial: (chatId) => ((state.todos()[chatId] || {}).historial || []),
+    vistoPorWebhook: (clave) => state.yaVisto(clave),
+    esPersonal: (chatId) => evolution.esContactoPersonal(chatId),
+    traducirLid: (lid) => {
+      try {
+        return ((chatsViejos.leer() || {}).lids || {})[lid] || null;
+      } catch {
+        return null;
+      }
+    },
+    avisar: (texto) => evolution.avisarGrupo(texto),
+    maxHoras: config.barrido.maxHoras,
+    ventanaHoras: config.barrido.ventanaHoras,
+    porTanda: config.silencio.maxPorBarrido,
+    horaDesde: config.barrido.horaDesde,
+    horaHasta: config.barrido.horaHasta,
+    ...extra,
+  });
+}
+
+/**
+ * La tanda de la mañana (27/11/2026, Tomás; tandas.js `automatica`): cada minuto mira si toca (lunes a sábado desde las
+ * 8:20 hasta las 10, una vez por día) y, si toca, arma y MANDA la tanda sin #tanda-ok, con los candados de #tanda-ok. El
+ * resumen va al grupo por la cola de avisos (de 9 a 20: lo de antes de las 9 sale a las 9).
+ */
+let tandaMananaEnCurso = null;
+function revisarTandaManana(ahora = Date.now(), extra = {}) {
+  if (tandaMananaEnCurso) return tandaMananaEnCurso;
+  tandaMananaEnCurso = tandas
+    .automatica({
+      ahora,
+      frenoGeneral: frenoGeneralDeEnvio,
+      salenAlCliente: (id) => !frenoDeChatMasivo(id),
+      mandarChat: mandarChatDeTanda,
+      esperar: () => dormir(esperaAleatoria()),
+      ...extra,
+    })
+    .then(async (r) => {
+      if (r && r.aviso) {
+        console.log(`[tanda-manana] ${r.aviso.split('\n')[0]}`);
+        await evolution.avisarGrupo(r.aviso).catch((e) => console.error('[tanda-manana] no pude avisar:', e.message));
+      }
+      return r;
+    })
+    .catch((e) => {
+      console.error('[tanda-manana] falló:', e);
+      return null;
+    })
+    .finally(() => {
+      tandaMananaEnCurso = null;
+    });
+  return tandaMananaEnCurso;
+}
+
+if (require.main === module) {
+  if (config.barrido.activo) {
+    setInterval(() => correrBarrido().catch((e) => console.error('[barrido]', e.message)), config.barrido.min * 60 * 1000);
+    // Al arrancar, uno completo (72 h) a los 2 minutos: después de la puesta al día de los chats viejos.
+    setTimeout(() => correrBarrido({ completo: true }).catch((e) => console.error('[barrido]', e.message)), 2 * 60 * 1000);
+  }
+  setInterval(() => revisarTandaManana(), 60 * 1000);
+}
+
 if (require.main === module) {
   // Si estado.json no tiene el gasto de Sonnet del mes en curso, se arma una vez con el registro.
   if (cerebro.armarGastoMes({ eventos: () => aprendizaje.leerTodo() })) {
@@ -2381,6 +2462,8 @@ module.exports = {
   procesar,
   revisarSilencios,
   revisarReactivacion,
+  revisarTandaManana,
+  correrBarrido,
   esperarSegundoPlano,
   revisarRecordatorios,
   revisarEscalados,

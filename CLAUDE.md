@@ -308,6 +308,30 @@ hoy (Sonnet incluido) sin mandar ni marcar nada, aunque `ACTIVA` sea false. Con 
 
 Tests: `test/tandas.test.js` y `test/reactivacion.test.js` (cada candado verificado con una mutación). Detalle y decisiones: "Corrida 2026-11-18a" en `REVISAR.md`.
 
+## Barrido de pendientes y tanda de la mañana (27/11/2026, Tomás; rama `piedra/tanda-manana`)
+
+Salió de que el 27/11 de 07:15 a 08:30 no le entró ni un mensaje al bot (WhatsApp / Evolution no los pasaron por el
+webhook ni los reenviaron): 9 clientes nuevos quedaron sin respuesta y ningún módulo los retomaba. Tests:
+`test/barrido-pendientes.test.js` y `test/tanda-manana.test.js` (verificados con mutaciones).
+
+- **Barrido de pendientes** (`src/barrido-pendientes.js`, copiado de Chiara): cada `BARRIDO_MIN` (10) min lee de Evolution
+  (solo lectura, `evolution.buscarMensajes`) las últimas `BARRIDO_VENTANA_HORAS` (12) y retoma todo chat cuyo último mensaje es
+  del cliente y que el bot nunca vio (ni en el historial, ni en los vistos del webhook `state.yaVisto`, ni en los suyos de 72 h en
+  `data/barrido-pendientes.json`), con más de 3 min y menos de 72 h. Pasa por `procesar(data, { recuperado: true })`: solo se
+  saltea `esViejo`; los candados son los de siempre. Completo (72 h) al arrancar (a los 2 min) y el primero del día. De
+  `BARRIDO_HORA_DESDE` a `_HASTA` (8 a 24, Argentina). Aviso `🔁 PENDIENTES` al grupo si retomó algo; 3 errores seguidos de
+  Evolution, un aviso. `BARRIDO_ACTIVO=false` lo apaga. `/salud` → `barridoPendientes`. Sin "perdón la demora" (el de Chiara lo
+  tiene; acá no se agregó).
+- **Tanda de la mañana** (`tandas.automatica`, `index.revisarTandaManana`, cada minuto): de lunes a sábado, desde las
+  `TANDA_MANANA_HORA`:`TANDA_MANANA_MINUTO` (8:20, después del barrido de las 8) y hasta las 10, UNA vez por día (`datosDeTandas().manana`,
+  marcada antes de armar), arma una tanda (40) con los chats donde lo último es del cliente de las últimas 72 h y los escalados que
+  nadie tomó en 12 h (`escaladoParaRetomar`), y la **manda sin `#tanda-ok`** (mismo `ok` y `mandarChatDeTanda`, mismos candados).
+  Un chat que ya estuvo en una tanda vuelve si el cliente escribió después (`reentrar`). Un escalado retomado: si Erasmo contesta,
+  el escalado queda resuelto (`control.resolver`); si vuelve a escalar, sigue escalado y el "Enseguida" no se repite. Con otra tanda
+  armándose, mandándose o sin decidir, espera y reintenta hasta las 10. Con borrador, escucha, `#apagar` o un modo que no manda: avisa
+  una vez y no arma. El resumen va al grupo por la cola de avisos (sale a las 9). `TANDA_MANANA_ACTIVA=false` la apaga. `#tanda`
+  manual no cambió.
+
 ## Protecciones que hay que conservar (resumen; detalle en `_heredado-iphone/CLAUDE-iphone.md`, "Protecciones que no hay que sacar")
 
 - Ritmo humano: espera de 20-45 s antes de interpretar; lo que llega en ese rato se junta en la misma
@@ -364,7 +388,7 @@ granza. Las importantes: `EVOLUTION_INSTANCE` (obligatoria), `EVOLUTION_APIKEY`,
 audios), `MODO_ESCUCHA`, `MODO_BORRADOR`, `NUMEROS_TESTER`, `NUMEROS_PILOTO`, `CONTACTOS_PERSONALES`,
 `GENERADOS_DIR` (vacía: `data/generados`). Nuevas del 09/11/2026: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
 `ERASMO_EMAIL`, `ERASMO_PASSWORD` (los precios del panel), `PRECIOS_CACHE_PATH` (vacía: `data/precios/panel-cache.json`),
-`AVISOS_HORA_DESDE` / `AVISOS_HORA_HASTA` (9 y 20). Nuevas del 18/11/2026 (reactivación, **apagada si faltan**): `ERASMO_REACTIVACION_ACTIVA` (`true` la prende), `ERASMO_REACTIVACION_TOPE_DIA` (40), `ERASMO_REACTIVACION_DIAS_1` (2), `ERASMO_REACTIVACION_DIAS_2` (7), `ERASMO_REACTIVACION_VENTANA_DIAS` (30); `TANDAS_DIR` / `REACTIVACION_DIR` (vacías: `data/tandas`, `data/reactivacion`). Las `REACTIVACION_*` heredadas de iPhone no se leen. Ojo: `MODO_BORRADOR` vale `true` si falta en el `.env`.
+`AVISOS_HORA_DESDE` / `AVISOS_HORA_HASTA` (9 y 20). Nuevas del 27/11/2026: `BARRIDO_ACTIVO` (true), `BARRIDO_MIN` (10), `BARRIDO_VENTANA_HORAS` (12), `BARRIDO_HORA_DESDE` / `_HASTA` (8 y 24), `BARRIDO_ARCHIVO`, `TANDA_MANANA_ACTIVA` (true), `TANDA_MANANA_HORA` / `_MINUTO` (8 y 20). Nuevas del 18/11/2026 (reactivación, **apagada si faltan**): `ERASMO_REACTIVACION_ACTIVA` (`true` la prende), `ERASMO_REACTIVACION_TOPE_DIA` (40), `ERASMO_REACTIVACION_DIAS_1` (2), `ERASMO_REACTIVACION_DIAS_2` (7), `ERASMO_REACTIVACION_VENTANA_DIAS` (30); `TANDAS_DIR` / `REACTIVACION_DIR` (vacías: `data/tandas`, `data/reactivacion`). Las `REACTIVACION_*` heredadas de iPhone no se leen. Ojo: `MODO_BORRADOR` vale `true` si falta en el `.env`.
 
 ## Tests
 

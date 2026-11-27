@@ -38,6 +38,7 @@ const cerebro = require('./cerebro');
 const contexto = require('./contexto');
 const lectura = require('./lectura-larga');
 const salida = require('./salida');
+const control = require('./control');
 const { motivoQueNoCuenta, ultimaLinea, conLimite } = require('./chats-elegibles');
 
 const HORA_MS = 60 * 60 * 1000;
@@ -258,19 +259,24 @@ function alArrancar() {
  * viejo, sin los que ya estuvieron en una tanda mandada y sin los que `motivoQueNoCuenta` descarta. Devuelve
  * { elegidos: [{ chatId, ultimoTs }], hay, afuera: { motivo: cantidad } }.
  */
-function seleccionar({ cuantos = config.tandas.tamano } = {}) {
+function seleccionar({ cuantos = config.tandas.tamano, ahora = Date.now(), ventanaHoras = 0, escaladosHoras = 0, reentrar = false } = {}) {
   const marcados = state.datosDeTandas().chats;
   const candidatos = [];
   const afuera = {};
   for (const [chatId, s] of Object.entries(state.todos())) {
     const ultima = ultimaLinea(s.historial);
     if (!ultima || ultima.quien !== 'cliente') continue;
-    const motivo = Object.prototype.hasOwnProperty.call(marcados, chatId) ? 'ya estuvo en una tanda' : motivoQueNoCuenta(chatId, s);
+    const ultimoTs = Number(ultima.ts) || 0;
+    // La tanda de la mañana (`reentrar`): un chat que ya pasó por una tanda vuelve si el cliente escribió después.
+    const marca = Object.prototype.hasOwnProperty.call(marcados, chatId) ? marcados[chatId] : null;
+    const yaEstuvo = marca && !(reentrar && ultimoTs > (Number(marca.ts) || 0));
+    let motivo = yaEstuvo ? 'ya estuvo en una tanda' : motivoQueNoCuenta(chatId, s, { escaladosHoras, ahora });
+    if (!motivo && ventanaHoras && ahora - ultimoTs > ventanaHoras * HORA_MS) motivo = `el cliente escribió hace más de ${ventanaHoras} h`;
     if (motivo) {
       afuera[motivo] = (afuera[motivo] || 0) + 1;
       continue;
     }
-    candidatos.push({ chatId, ultimoTs: Number(ultima.ts) || 0 });
+    candidatos.push({ chatId, ultimoTs, ...(control.callado(s) ? { retomaEscalado: true } : {}) });
   }
   candidatos.sort((a, b) => b.ultimoTs - a.ultimoTs);
   return { elegidos: candidatos.slice(0, cuantos), hay: candidatos.length, afuera };
@@ -321,7 +327,7 @@ async function analizarChat(chatId, ahora, { buscar = null } = {}) {
  * `salenAlCliente(chatId)`: ¿esta tanda, tal como está, le llegaría a ese cliente? (index.js: los candados) — solo para
  * avisarlo en el resumen.
  */
-async function armar({ ahora = Date.now(), analizar = analizarChat, frenoGeneral = () => null, salenAlCliente = () => true, alEmpezar = null } = {}) {
+async function armar({ ahora = Date.now(), analizar = analizarChat, frenoGeneral = () => null, salenAlCliente = () => true, alEmpezar = null, seleccion = {}, automatica = false } = {}) {
   if (!interruptor.prendida()) return { aviso: '❓ El bot está apagado (#apagar). No armé ninguna tanda. Para prenderlo: #prender' };
   if (config.cerebro.modo === 'apagado') {
     return { aviso: '❓ Con CEREBRO_MODO=apagado no le pregunto nada a Sonnet. No armé ninguna tanda y no gasté nada.' };
@@ -338,7 +344,7 @@ async function armar({ ahora = Date.now(), analizar = analizarChat, frenoGeneral
   armando = true;
   const d = state.datosDeTandas();
   try {
-    const { elegidos, hay, afuera } = seleccionar();
+    const { elegidos, hay, afuera } = seleccionar(seleccion);
     if (!elegidos.length) {
       const otros = Object.entries(afuera).map(([m, n]) => `${n} ${m}`).join(', ');
       return { aviso: `✅ No hay chats sin contestar para una tanda${otros ? ` (quedaron afuera: ${otros})` : ''}.` };
@@ -347,7 +353,7 @@ async function armar({ ahora = Date.now(), analizar = analizarChat, frenoGeneral
     d.siguiente = id + 1;
     d.actual = { id, estado: 'armando', creada: ahora, vence: ahora + config.tandas.venceHoras * HORA_MS };
     state.guardarInternoYa();
-    const t = { id, estado: 'armando', creada: ahora, vence: d.actual.vence, modo: config.cerebro.modo, usd: 0, hay, chats: [] };
+    const t = { id, estado: 'armando', creada: ahora, vence: d.actual.vence, modo: config.cerebro.modo, usd: 0, hay, chats: [], ...(automatica ? { automatica: true } : {}) };
     if (alEmpezar) Promise.resolve(alEmpezar(`Armo la tanda ${id}: leo ${elegidos.length} chats y le pregunto a Sonnet por cada uno (puede tardar unos minutos). No mando nada.`)).catch(() => {});
     const analizados = await conLimite(elegidos, CONCURRENCIA, async (e) => {
       try {
@@ -356,7 +362,7 @@ async function armar({ ahora = Date.now(), analizar = analizarChat, frenoGeneral
         return { chatId: e.chatId, nombre: '', ultimoTs: e.ultimoTs, ultimaLinea: null, ultimos: [], accion: 'saltear', motivo: `falló al analizarlo (${err.message})` };
       }
     });
-    t.chats = analizados.map((it, i) => ({ n: i + 1, ...it, ultimoTs: it.ultimoTs || elegidos[i].ultimoTs }));
+    t.chats = analizados.map((it, i) => ({ n: i + 1, ...it, ultimoTs: it.ultimoTs || elegidos[i].ultimoTs, ...(elegidos[i].retomaEscalado ? { retomaEscalado: true } : {}) }));
     t.usd = t.chats.reduce((suma, it) => suma + (it.usd || 0), 0);
     t.estado = 'propuesta';
     guardarTanda(t);
@@ -546,6 +552,68 @@ function resumenFinal(t) {
   return lineas.join('\n');
 }
 
+// ---------------------------------------------------------------------------
+// La tanda de la mañana (27/11/2026, Tomás): automática, sin #tanda-ok
+// ---------------------------------------------------------------------------
+
+const PARTES_AR = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Argentina/Buenos_Aires',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  weekday: 'short',
+  hourCycle: 'h23',
+});
+/** { dia: 'AAAA-MM-DD', hora, minuto, domingo } en Argentina. */
+function partesAR(ts) {
+  const p = Object.fromEntries(PARTES_AR.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
+  return { dia: `${p.year}-${p.month}-${p.day}`, hora: parseInt(p.hour, 10) % 24, minuto: parseInt(p.minute, 10), domingo: p.weekday === 'Sun' };
+}
+
+/** ¿Es lunes a sábado, entre TANDA_MANANA_HORA:MINUTO y las 10, hora de Argentina? */
+function enFranjaDeLaManana(ahora = Date.now()) {
+  const m = config.tandas.manana;
+  const { hora, minuto, domingo } = partesAR(ahora);
+  return !domingo && hora * 60 + minuto >= m.hora * 60 + m.minuto && hora < m.horaHasta;
+}
+
+/**
+ * La tanda de la mañana: la llama index.js cada minuto. Una vez por día (lunes a sábado), en la franja: arma la tanda con
+ * los chats donde lo último es del cliente de las últimas `ventanaHoras` (vuelven los que ya pasaron por una tanda si el
+ * cliente escribió después) y los escalados que nadie tomó en `escaladosHoras`, y la MANDA sin #tanda-ok, con los mismos
+ * candados que #tanda-ok (`mandarChat` re-chequea todo por chat). Devuelve null si hoy no corresponde o todavía no se puede
+ * (otra tanda armándose, mandándose o sin decidir: se vuelve a intentar en el minuto siguiente, hasta las 10), o
+ * { aviso } con el resumen para el grupo. La marca del día se pone ANTES de armar: un reinicio a mitad no la repite.
+ */
+async function automatica({ ahora = Date.now(), analizar = analizarChat, frenoGeneral = () => null, salenAlCliente = () => true, mandarChat, esperar = async () => {} } = {}) {
+  const m = config.tandas.manana;
+  if (!m.activa || !enFranjaDeLaManana(ahora)) return null;
+  const { dia } = partesAR(ahora);
+  const d = state.datosDeTandas();
+  if (d.manana === dia) return null;
+  if (!interruptor.prendida() || config.cerebro.modo === 'apagado') return null;
+  if (armando || mandando || vigente(ahora)) return null;
+  d.manana = dia;
+  state.guardarInternoYa();
+  const freno = frenoGeneral();
+  if (freno) return { aviso: `☀️ Tanda de la mañana: hoy no la armé (${freno}).` };
+  const r = await armar({
+    ahora,
+    analizar,
+    frenoGeneral,
+    salenAlCliente,
+    seleccion: { ahora, ventanaHoras: m.ventanaHoras, escaladosHoras: m.escaladosHoras, reentrar: true },
+    automatica: true,
+  });
+  if (!r.tanda) return { aviso: `☀️ Tanda de la mañana: ${r.aviso.replace(/^[✅❓⚠️]+\s*/u, '')}` };
+  const o = ok({ id: r.tanda.id, ahora, frenoGeneral, mandarChat, esperar });
+  if (!o.trabajo) return { aviso: `☀️ Tanda de la mañana (${r.tanda.id}): la armé pero no salió. ${o.aviso}` };
+  const fin = await o.trabajo;
+  return { aviso: `☀️ Tanda de la mañana (automática). ${fin}\nDetalle: ${rutaParaMostrar(r.tanda.id)}` };
+}
+
 /** Para las pruebas: la promesa del envío en curso (o la última). */
 const esperarTrabajo = () => trabajo || Promise.resolve();
 
@@ -562,6 +630,8 @@ module.exports = {
   analizarChat,
   armar,
   ok,
+  automatica,
+  enFranjaDeLaManana,
   descartar,
   alArrancar,
   vigente,
